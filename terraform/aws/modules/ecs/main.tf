@@ -27,8 +27,20 @@ resource "aws_ecs_task_definition" "websocket" {
     essential = true
     environment = [
       {
-        name  = "KINESIS_STREAM_NAME"
-        value = var.kinesis_stream_name
+        name  = "GO_ENV"
+        value = var.environment
+      },
+      {
+        name  = "MQTT_ENDPOINT"
+        value = var.mqtt_endpoint
+      },
+      {
+        name  = "MQTT_CLIENT_ID"
+        value = var.mqtt_client_id
+      },
+      {
+        name  = "MQTT_TOPIC"
+        value = var.mqtt_topic
       }
     ]
     portMappings = [{
@@ -94,7 +106,7 @@ resource "aws_vpc_security_group_ingress_rule" "websocket_from_alb" {
   description                  = "Allow traffic from ALB"
 }
 
-# ECSタスクからECR/CloudWatch Logs/Secrets Manager/Kinesis Data Streams へのアウトバウンドトラフィックを許可するEgressルール
+# ECSタスクからECR/CloudWatch Logs/Secrets Manager/AWS IoT Core へのアウトバウンドトラフィックを許可するEgressルール
 #trivy:ignore:AVD-AWS-0104
 resource "aws_vpc_security_group_egress_rule" "websocket_https" {
   security_group_id = aws_security_group.websocket.id
@@ -147,31 +159,10 @@ data "aws_iam_policy_document" "trust_policy_for_websocket_task_role" {
   }
 }
 
-data "aws_iam_policy_document" "kinesis_read" {
-  statement {
-    sid    = "AllowReadFromKinesis"
-    effect = "Allow"
-
-    actions = [
-      "kinesis:DescribeStream",
-      "kinesis:DescribeStreamSummary",
-      "kinesis:GetRecords",
-      "kinesis:GetShardIterator",
-      "kinesis:ListShards",
-    ]
-
-    resources = [var.kinesis_stream_arn]
-  }
-}
-
-resource "aws_iam_policy" "kinesis_read" {
-  name   = "${var.project_name}-${var.environment}-kinesis-read"
-  policy = data.aws_iam_policy_document.kinesis_read.json
-}
-
-resource "aws_iam_role_policy_attachment" "kinesis_read" {
+# AWS IoT Core への接続・購読を許可するポリシーをアタッチ
+resource "aws_iam_role_policy_attachment" "iot_subscribe" {
   role       = aws_iam_role.websocket_task.name
-  policy_arn = aws_iam_policy.kinesis_read.arn
+  policy_arn = var.iot_subscribe_policy_arn
 }
 
 # ============================================================

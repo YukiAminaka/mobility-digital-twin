@@ -40,12 +40,22 @@ variable "websocket_image_tag" {
   }
 }
 
-variable "kinesis_stream_arn" {
-  description = "ARN of the Kinesis data stream consumed by the application"
+variable "iot_subscribe_policy_arn" {
+  description = "ARN of the IAM policy that allows connecting to and subscribing from AWS IoT Core"
   type        = string
 }
 
-variable "kinesis_stream_name" {
-  description = "Name of the Kinesis data stream consumed by the application"
+variable "mqtt_endpoint" {
+  description = "AWS IoT Core data plane endpoint the application connects to"
+  type        = string
+}
+
+variable "mqtt_client_id" {
+  description = "MQTT client ID used by the application (must match the IoT subscribe policy)"
+  type        = string
+}
+
+variable "mqtt_topic" {
+  description = "MQTT topic filter the application subscribes to"
   type        = string
 }

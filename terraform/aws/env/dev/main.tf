@@ -83,8 +83,10 @@ module "ecs" {
   alb_security_group_id = module.alb.alb_security_group_id
   ecr_repositories      = { websocket = data.aws_ecr_repository.websocket.repository_url }
   websocket_image_tag   = var.websocket_image_tag
-  kinesis_stream_arn    = module.kinesis_device_data.arn
-  kinesis_stream_name   = module.kinesis_device_data.name
+  iot_subscribe_policy_arn = module.iot.subscribe_policy_arn
+  mqtt_endpoint            = module.iot.data_endpoint
+  mqtt_client_id           = "${module.iot.subscriber_client_id_prefix}websocket"
+  mqtt_topic               = module.iot.subscribe_topic_filter
 
   depends_on = [module.alb]
 }
@@ -95,15 +97,6 @@ module "iot" {
   project_name = var.project_name
   environment  = var.environment
   external_id  = var.soracom_funnel_iot_external_id
-}
-
-module "kinesis_device_data" {
-  project_name = var.project_name
-  environment  = var.environment
-  source       = "../../modules/kinesis_data_streams"
-
-  retention_period = 24
-  stream_mode      = "ON_DEMAND"
 }
 
 module "github_actions_ecs_deploy_policy" {
@@ -124,15 +117,6 @@ module "ssm_bastion" {
   environment  = var.environment
   vpc_id       = module.network.vpc_id
   subnet_id    = module.network.private_subnet_ids[0]
-}
-
-module "soracom_funnel_kinesis_role" {
-  project_name = var.project_name
-  environment  = var.environment
-  source       = "../../modules/soracom_funnel_kinesis_role"
-
-  kinesis_stream_arn = module.kinesis_device_data.arn
-  external_id        = var.soracom_funnel_kinesis_external_id
 }
 
 # ============================================================
