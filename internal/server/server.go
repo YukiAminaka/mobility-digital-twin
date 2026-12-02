@@ -10,6 +10,7 @@ import (
 	"time"
 
 	mdtv1 "github.com/YukiAminaka/mobility-digital-twin/gen/mdt/v1"
+	"github.com/YukiAminaka/mobility-digital-twin/internal/config"
 	"github.com/YukiAminaka/mobility-digital-twin/internal/dummy"
 	"github.com/YukiAminaka/mobility-digital-twin/internal/model/client"
 	"github.com/YukiAminaka/mobility-digital-twin/internal/model/hub"
@@ -79,7 +80,7 @@ func generateDummyData(ctx context.Context, h *hub.Hub, route *dummy.Route) {
 	}
 }
 
-func Run(ctx context.Context) error {
+func Run(ctx context.Context, conf *config.Config) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
