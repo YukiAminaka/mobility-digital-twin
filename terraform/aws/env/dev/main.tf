@@ -75,17 +75,17 @@ data "aws_ecr_repository" "websocket" {
 module "ecs" {
   source = "../../modules/ecs"
 
-  project_name          = var.project_name
-  environment           = var.environment
-  vpc_id                = module.network.vpc_id
-  private_subnet_ids    = module.network.private_subnet_ids
-  alb_target_group_arns = module.alb.target_group_arns
-  alb_security_group_id = module.alb.alb_security_group_id
-  ecr_repositories      = { websocket = data.aws_ecr_repository.websocket.repository_url }
-  websocket_image_tag   = var.websocket_image_tag
+  project_name             = var.project_name
+  environment              = var.environment
+  vpc_id                   = module.network.vpc_id
+  private_subnet_ids       = module.network.private_subnet_ids
+  alb_target_group_arns    = module.alb.target_group_arns
+  alb_security_group_id    = module.alb.alb_security_group_id
+  ecr_repositories         = { websocket = data.aws_ecr_repository.websocket.repository_url }
+  websocket_image_tag      = var.websocket_image_tag
   iot_subscribe_policy_arn = module.iot.subscribe_policy_arn
   mqtt_endpoint            = module.iot.data_endpoint
-  mqtt_client_id           = "${module.iot.subscriber_client_id_prefix}websocket"
+  mqtt_client_id           = module.iot.subscriber_client_id_prefix
   mqtt_topic               = module.iot.subscribe_topic_filter
 
   depends_on = [module.alb]

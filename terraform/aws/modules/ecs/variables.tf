@@ -51,7 +51,7 @@ variable "mqtt_endpoint" {
 }
 
 variable "mqtt_client_id" {
-  description = "MQTT client ID used by the application (must match the IoT subscribe policy)"
+  description = "Base of the MQTT client ID (the application appends the ECS task ID; must match the IoT subscribe policy)"
   type        = string
 }
 

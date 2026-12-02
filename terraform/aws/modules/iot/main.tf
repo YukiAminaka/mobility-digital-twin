@@ -3,7 +3,7 @@ locals {
   # サブスクライバが購読するトピックフィルタ
   subscribe_topic_filter = "${local.topic_prefix}/#"
   # サブスクライバの MQTT クライアントIDはこのプレフィックスで始める
-  subscriber_client_id_prefix = "${var.project_name}-${var.environment}-client-"
+  subscriber_client_id_prefix = "${var.project_name}-${var.environment}-client"
   soracom_aws_account_id      = "762707677580"
 }
 

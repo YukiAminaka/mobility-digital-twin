@@ -1,0 +1,106 @@
+package mqtt
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net"
+	"net/url"
+	"time"
+
+	"github.com/YukiAminaka/mobility-digital-twin/internal/config"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/eclipse/paho.golang/autopaho"
+	"github.com/eclipse/paho.golang/paho"
+)
+
+func subscribe(ctx context.Context, conf *config.Config) {
+	// 認証情報は環境変数・共有設定ファイル・ECS タスクロールなどから取得する
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	clientID, err := newClientID(ctx, conf.MQTT.ClientID)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("mqtt client id: %s", clientID)
+
+	u, err := url.Parse(fmt.Sprintf("wss://%s/mqtt", conf.MQTT.Endpoint))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	cliCfg := autopaho.ClientConfig{
+		ServerUrls: []*url.URL{u},
+		// MQTT over WebSocket (443) に SigV4 署名を付けて接続する
+		AttemptConnection: func(ctx context.Context, cfg autopaho.ClientConfig, u *url.URL) (net.Conn, error) {
+			return dialWebSocket(ctx, awsCfg, u.Host, cfg.ConnectTimeout)
+		},
+		KeepAlive: 30, // 30秒ごとにPINGREQを送信する
+
+		// true にすると初回接続時だけセッションをクリアする
+		CleanStartOnInitialConnection: false,
+		SessionExpiryInterval:         0, // 切断したらセッションを破棄する
+
+		// 再接続の間隔（指数バックオフ：最小5秒、最大10分）
+		ReconnectBackoff: autopaho.DefaultExponentialBackoff(),
+
+		// 接続のたび（再接続を含む）に呼ばれる。ブロックしてはいけない
+		OnConnectionUp: func(cm *autopaho.ConnectionManager, connAck *paho.Connack) {
+			log.Println("mqtt connection up")
+			if _, err := cm.Subscribe(ctx, &paho.Subscribe{
+				Subscriptions: []paho.SubscribeOptions{
+					{Topic: conf.MQTT.Topic, QoS: 0},
+				},
+			}); err != nil {
+				log.Printf("subscribe error: %v", err)
+			}
+			log.Printf("subscribed to %s", conf.MQTT.Topic)
+		},
+		OnConnectError: func(err error) {
+			log.Printf("error whilst attempting connection: %v", err)
+		},
+
+		// 内部の paho クライアントの設定
+		ClientConfig: paho.ClientConfig{
+			ClientID: clientID,
+			// OnPublishReceived is a slice of functions that will be called when a message is received.
+			// You can write the function(s) yourself or use the supplied Router
+			OnPublishReceived: []func(paho.PublishReceived) (bool, error){
+				func(pr paho.PublishReceived) (bool, error) {
+					log.Printf("received message on topic %s; body: %s (retain: %t)\n", pr.Packet.Topic, pr.Packet.Payload, pr.Packet.Retain)
+					return true, nil
+				}},
+			OnClientError: func(err error) {
+				log.Printf("client error: %v", err)
+			},
+			OnServerDisconnect: func(d *paho.Disconnect) {
+				if d.Properties != nil {
+					log.Printf("server requested disconnect: %s\n", d.Properties.ReasonString)
+				} else {
+					log.Printf("server requested disconnect; reason code: %d\n", d.ReasonCode)
+				}
+			},
+		},
+	}
+
+	c, err := autopaho.NewConnection(ctx, cliCfg) // starts process; will reconnect until context cancelled
+	if err != nil {
+		panic(err)
+	}
+
+	// Wait for the connection to come up
+	if err = c.AwaitConnection(ctx); err != nil {
+		panic(err)
+	}
+
+	<-ctx.Done() // シグナルを受けるまで待機
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = c.Disconnect(shutdownCtx)
+	<-c.Done()
+	log.Println("mqtt connection closed")
+}
