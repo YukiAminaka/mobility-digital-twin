@@ -2,7 +2,6 @@ package mqtt
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"net"
 	"net/url"
@@ -15,30 +14,20 @@ import (
 )
 
 func subscribe(ctx context.Context, conf *config.Config) {
-	// 認証情報は環境変数・共有設定ファイル・ECS タスクロールなどから取得する
-	awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
-	if err != nil {
-		log.Fatal(err)
-	}
-
 	clientID, err := newClientID(ctx, conf.MQTT.ClientID)
 	if err != nil {
 		log.Fatal(err)
 	}
 	log.Printf("mqtt client id: %s", clientID)
 
-	u, err := url.Parse(fmt.Sprintf("wss://%s/mqtt", conf.MQTT.Endpoint))
+	u, err := url.Parse(conf.MQTT.ServerURL)
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	cliCfg := autopaho.ClientConfig{
 		ServerUrls: []*url.URL{u},
-		// MQTT over WebSocket (443) に SigV4 署名を付けて接続する
-		AttemptConnection: func(ctx context.Context, cfg autopaho.ClientConfig, u *url.URL) (net.Conn, error) {
-			return dialWebSocket(ctx, awsCfg, u.Host, cfg.ConnectTimeout)
-		},
-		KeepAlive: 30, // 30秒ごとにPINGREQを送信する
+		KeepAlive:  30, // 30秒ごとにPINGREQを送信する
 
 		// true にすると初回接続時だけセッションをクリアする
 		CleanStartOnInitialConnection: false,
@@ -84,6 +73,19 @@ func subscribe(ctx context.Context, conf *config.Config) {
 				}
 			},
 		},
+	}
+
+	// wss は AWS IoT Core とみなし、SigV4 署名付きの MQTT over WebSocket で接続する。
+	// それ以外 (ローカルの Mosquitto など) は autopaho 標準の接続処理に任せ、認証しない
+	if u.Scheme == "wss" {
+		// 認証情報は環境変数・共有設定ファイル・ECS タスクロールなどから取得する
+		awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
+		if err != nil {
+			log.Fatal(err)
+		}
+		cliCfg.AttemptConnection = func(ctx context.Context, cfg autopaho.ClientConfig, u *url.URL) (net.Conn, error) {
+			return dialWebSocket(ctx, awsCfg, u, cfg.ConnectTimeout)
+		}
 	}
 
 	c, err := autopaho.NewConnection(ctx, cliCfg) // starts process; will reconnect until context cancelled

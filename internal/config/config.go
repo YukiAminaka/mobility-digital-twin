@@ -11,9 +11,9 @@ type Config struct {
 }
 
 type MQTTConfig struct {
-	Endpoint string `env:"MQTT_ENDPOINT,notEmpty"`
-	ClientID string `env:"MQTT_CLIENT_ID,notEmpty"`
-	Topic    string `env:"MQTT_TOPIC,notEmpty"`
+	ServerURL string `env:"MQTT_SERVER_URL,notEmpty"`
+	ClientID  string `env:"MQTT_CLIENT_ID,notEmpty"`
+	Topic     string `env:"MQTT_TOPIC,notEmpty"`
 }
 
 var (

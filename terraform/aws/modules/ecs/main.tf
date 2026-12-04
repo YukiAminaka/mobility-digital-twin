@@ -31,8 +31,8 @@ resource "aws_ecs_task_definition" "websocket" {
         value = var.environment
       },
       {
-        name  = "MQTT_ENDPOINT"
-        value = var.mqtt_endpoint
+        name  = "MQTT_SERVER_URL"
+        value = "wss://${var.mqtt_endpoint}/mqtt"
       },
       {
         name  = "MQTT_CLIENT_ID"

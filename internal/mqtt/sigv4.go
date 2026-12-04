@@ -24,15 +24,14 @@ const (
 )
 
 // presignURL は AWS IoT Core の MQTT over WebSocket 用の SigV4 署名付き URL を生成する
-func presignURL(ctx context.Context, awsCfg aws.Config, endpoint string) (string, error) {
+func presignURL(ctx context.Context, awsCfg aws.Config, serverURL *url.URL) (string, error) {
 	// AWS認証情報を取得
 	creds, err := awsCfg.Credentials.Retrieve(ctx)
 	if err != nil {
 		return "", fmt.Errorf("retrieve aws credentials: %w", err)
 	}
 
-	// スキームは SigV4 の署名対象に含まれないので、最初から wss で組み立てる
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("wss://%s/mqtt", endpoint), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL.String(), nil)
 	if err != nil {
 		return "", err
 	}
@@ -56,11 +55,11 @@ func presignURL(ctx context.Context, awsCfg aws.Config, endpoint string) (string
 
 // dialWebSocket は接続のたびに署名し直した URL で WebSocket 接続を確立する
 // (署名には有効期限があるため、再接続時に同じURLは使い回せない)
-func dialWebSocket(ctx context.Context, awsCfg aws.Config, endpoint string, timeout time.Duration) (net.Conn, error) {
+func dialWebSocket(ctx context.Context, awsCfg aws.Config, serverURL *url.URL, timeout time.Duration) (net.Conn, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	signedURL, err := presignURL(dialCtx, awsCfg, endpoint)
+	signedURL, err := presignURL(dialCtx, awsCfg, serverURL)
 	if err != nil {
 		return nil, err
 	}
