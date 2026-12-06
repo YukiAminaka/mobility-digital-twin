@@ -1,0 +1,62 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports:
+      - "127.0.0.1:1883:1883" # MQTT
+      - "127.0.0.1:9001:9001" # WebSocket
+    volumes:
+      - type: bind
+        source: ./mosquitto/mosquitto.conf
+        target: /mosquitto/config/mosquitto.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-t", "$$SYS/broker/uptime", "-C", "1", "-W", "3"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  pub:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    # air が停止時に SIGINT をプログラムへ送るので、DISCONNECT を送ってから終了できる
+    command: ["air", "-c", ".air.device-sim.toml"]
+    volumes:
+      - .:/app:ro
+      - go-mod-cache:/go/pkg/mod
+      - go-build-cache:/root/.cache/go-build
+    environment:
+      MQTT_URL: "mqtt://mosquitto:1883"
+      FORMAT: "${FORMAT:-funnel}"
+      DEVICE_COUNT: "${DEVICE_COUNT:-1}"
+      SEND_INTERVAL: "${SEND_INTERVAL:-1s}"
+      SPEED_METERS_PER_SECOND: "${SPEED_METERS_PER_SECOND:-4.2}"
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    init: true
+  sub:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    command: ["air", "-c", ".air.websocket-server.toml"]
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/app:ro
+      - go-mod-cache:/go/pkg/mod
+      - go-build-cache:/root/.cache/go-build
+    environment:
+      MQTT_SERVER_URL: "ws://mosquitto:9001"
+      MQTT_CLIENT_ID: "websocket-server"
+      MQTT_TOPIC: "bicycle/telemetry/#"
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    init: true
+
+volumes:
+  go-mod-cache:
+  go-build-cache:

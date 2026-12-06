@@ -1,0 +1,21 @@
+# syntax=docker/dockerfile:1
+# check=error=true
+
+# 開発用イメージ（compose.yaml の pub / sub で共用）。
+# ソースは compose でプロジェクトルートを /app に bind mount し、air でホットリロードする。
+# 起動するサービスは compose の command で air の設定ファイル（.air.<サービス名>.toml）を指定して切り替える
+ARG GO_VERSION=1.26
+FROM golang:${GO_VERSION}
+
+WORKDIR /app
+
+# 依存モジュールをイメージに焼き込む（cache mount だとイメージに残らないため使わない）
+# compose で /go/pkg/mod に名前付きボリュームを当てると、初回はこの内容がボリュームにコピーされる
+RUN --mount=type=bind,source=go.sum,target=go.sum \
+    --mount=type=bind,source=go.mod,target=go.mod \
+    go mod download -x
+
+RUN go install github.com/air-verse/air@v1.67.4 \
+    && go install github.com/go-delve/delve/cmd/dlv@v1.27.2
+
+CMD ["air", "-c", ".air.websocket-server.toml"]
