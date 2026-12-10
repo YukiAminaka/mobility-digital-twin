@@ -1,6 +1,6 @@
 #:schema https://json.schemastore.org/any.json
 
-# device-sim の開発用ホットリロード設定（compose.yaml の pub から使う）
+# funnel-sim の開発用ホットリロード設定（compose.yaml の pub から使う）
 env_files = []
 root = "."
 testdata_dir = "testdata"
@@ -9,11 +9,11 @@ tmp_dir = "/tmp/air"
 
 [build]
   args_bin = []
-  bin = "/tmp/air/device-sim"
+  bin = "/tmp/air/funnel-sim"
   # コンテナ内ではリポジトリの所有者と実行ユーザーが異なり VCS 情報の取得に失敗するため -buildvcs=false を付ける
-  cmd = "go build -buildvcs=false -o /tmp/air/device-sim ./cmd/device-sim"
+  cmd = "go build -buildvcs=false -o /tmp/air/funnel-sim ./cmd/funnel-sim"
   delay = 500
-  entrypoint = ["/tmp/air/device-sim"]
+  entrypoint = ["/tmp/air/funnel-sim"]
   exclude_dir = [".git", ".github", "env", "mosquitto", "proto", "terraform", "virtual_device"]
   exclude_file = []
   exclude_regex = ["_test\\.go$"]

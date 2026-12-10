@@ -22,7 +22,7 @@ services:
       context: .
       dockerfile: Dockerfile.dev
     # air が停止時に SIGINT をプログラムへ送るので、DISCONNECT を送ってから終了できる
-    command: ["air", "-c", ".air.device-sim.toml"]
+    command: ["air", "-c", ".air.funnel-sim.toml"]
     volumes:
       - .:/app:ro
       - go-mod-cache:/go/pkg/mod
