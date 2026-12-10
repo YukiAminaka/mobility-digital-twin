@@ -9,13 +9,8 @@ FROM golang:${GO_VERSION}
 
 WORKDIR /app
 
-# 依存モジュールをイメージに焼き込む（cache mount だとイメージに残らないため使わない）
-# compose で /go/pkg/mod に名前付きボリュームを当てると、初回はこの内容がボリュームにコピーされる
-RUN --mount=type=bind,source=go.sum,target=go.sum \
-    --mount=type=bind,source=go.mod,target=go.mod \
-    go mod download -x
-
-RUN go install github.com/air-verse/air@v1.67.4 \
-    && go install github.com/go-delve/delve/cmd/dlv@v1.27.2
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go install github.com/air-verse/air@v1.67.4
 
 CMD ["air", "-c", ".air.websocket-server.toml"]
