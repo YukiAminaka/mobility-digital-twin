@@ -30,24 +30,35 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  gps-sender:
+  device:
     build:
-      context: ./data_sender
+      context: ..
+      dockerfile: Dockerfile.dev
+    # soratun のネットワーク名前空間を共有し、Arc のトンネル経由で SORACOM へ送る
     network_mode: "service:soratun"
     depends_on:
       soratun:
         condition: service_healthy
+    # air が停止時に SIGINT をプログラムへ送るので、ソケットを閉じてから終了できる
+    command: ["air", "-c", ".air.device-sim.toml"]
+    # arc.json（秘密鍵入り）を含む virtual_device/ が見えないよう、ビルドに必要なものだけをマウントする
+    volumes:
+      - ../go.mod:/app/go.mod:ro
+      - ../go.sum:/app/go.sum:ro
+      - ../cmd:/app/cmd:ro
+      - ../internal:/app/internal:ro
+      - ../gen:/app/gen:ro
+      - ../.air.device-sim.toml:/app/.air.device-sim.toml:ro
+      - go-mod-cache:/go/pkg/mod
+      - go-build-cache:/root/.cache/go-build
+    # air のビルド成果物を /tmp/air に置いて実行するため、exec を付ける（tmpfs の既定は noexec）
+    tmpfs:
+      - /tmp:exec
     environment:
-      DEVICE_ID: "${DEVICE_ID:-bike-001}"
-      DESTINATION_HOST: "${DESTINATION_HOST:-funnel.soracom.io}"
-      DESTINATION_PORT: "${DESTINATION_PORT:-23080}"
-      SEND_INTERVAL_SECONDS: "${SEND_INTERVAL_SECONDS:-5}"
-      RESPONSE_TIMEOUT_SECONDS: "${RESPONSE_TIMEOUT_SECONDS:-3}"
-      INITIAL_LATITUDE: "${INITIAL_LATITUDE:-35.681236}"
-      INITIAL_LONGITUDE: "${INITIAL_LONGITUDE:-139.767125}"
-      SPEED_METERS_PER_SECOND: "${SPEED_METERS_PER_SECOND:-8.5}"
-      INITIAL_HEADING_DEGREES: "${INITIAL_HEADING_DEGREES:-90}"
-      HEADING_CHANGE_DEGREES_PER_SECOND: "${HEADING_CHANGE_DEGREES_PER_SECOND:-1}"
+      FUNNEL_ADDR: "${FUNNEL_ADDR:-funnel.soracom.io:23080}"
+      SEND_INTERVAL: "${SEND_INTERVAL:-5s}"
+      RESPONSE_TIMEOUT: "${RESPONSE_TIMEOUT:-3s}"
+      SPEED_METERS_PER_SECOND: "${SPEED_METERS_PER_SECOND:-4.2}"
     init: true
     read_only: true
     cap_drop:
@@ -59,3 +70,7 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  go-mod-cache:
+  go-build-cache:
