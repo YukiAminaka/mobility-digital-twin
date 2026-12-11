@@ -5,15 +5,20 @@ import (
 	"log"
 	"net"
 	"net/url"
+	"strings"
 	"time"
 
+	mdtv1 "github.com/YukiAminaka/mobility-digital-twin/gen/mdt/v1"
+	telemetryv1 "github.com/YukiAminaka/mobility-digital-twin/gen/telemetry/v1"
 	"github.com/YukiAminaka/mobility-digital-twin/internal/config"
+	"github.com/YukiAminaka/mobility-digital-twin/internal/model/hub"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/eclipse/paho.golang/autopaho"
 	"github.com/eclipse/paho.golang/paho"
+	"google.golang.org/protobuf/proto"
 )
 
-func subscribe(ctx context.Context, conf *config.Config) {
+func Subscribe(ctx context.Context, conf *config.Config, h *hub.Hub) {
 	clientID, err := newClientID(ctx, conf.MQTT.ClientID)
 	if err != nil {
 		log.Fatal(err)
@@ -59,7 +64,13 @@ func subscribe(ctx context.Context, conf *config.Config) {
 			// You can write the function(s) yourself or use the supplied Router
 			OnPublishReceived: []func(paho.PublishReceived) (bool, error){
 				func(pr paho.PublishReceived) (bool, error) {
-					log.Printf("received message on topic %s; body: %s (retain: %t)\n", pr.Packet.Topic, pr.Packet.Payload, pr.Packet.Retain)
+					var t telemetryv1.Telemetry
+					if err := proto.Unmarshal(pr.Packet.Payload, &t); err != nil {
+						// 壊れたメッセージは捨てて、後続のメッセージの受信を続ける
+						log.Printf("failed to decode telemetry on topic %s: %v", pr.Packet.Topic, err)
+						return true, nil
+					}
+					h.Broadcast(toRiderState(pr.Packet.Topic, &t, time.Now()))
 					return true, nil
 				}},
 			OnClientError: func(err error) {
@@ -94,7 +105,8 @@ func subscribe(ctx context.Context, conf *config.Config) {
 	}
 
 	// Wait for the connection to come up
-	if err = c.AwaitConnection(ctx); err != nil {
+	// 接続前にシャットダウンが始まった (ctx がキャンセルされた) ときは、そのまま終了処理へ進む
+	if err = c.AwaitConnection(ctx); err != nil && ctx.Err() == nil {
 		panic(err)
 	}
 
@@ -105,4 +117,25 @@ func subscribe(ctx context.Context, conf *config.Config) {
 	_ = c.Disconnect(shutdownCtx)
 	<-c.Done()
 	log.Println("mqtt connection closed")
+}
+
+// toRiderState は Funnel から届いた Telemetry を WebSocket で配信する RiderState に変換する。
+// Funnel はトピックの末尾に IMSI を付けるので、それを自転車の識別子とする。
+// GNSS の時刻が未確定 (0) のときは受信時刻で代用する。
+func toRiderState(topic string, t *telemetryv1.Telemetry, received time.Time) *mdtv1.RiderState {
+	riderID := topic[strings.LastIndex(topic, "/")+1:]
+
+	timestamp := int64(t.TimestampMs)
+	if timestamp == 0 {
+		timestamp = received.UnixMilli()
+	}
+
+	return &mdtv1.RiderState{
+		RiderId:   riderID,
+		Timestamp: timestamp,
+		Latitude:  float64(t.LatE7) / 1e7,
+		Longitude: float64(t.LonE7) / 1e7,
+		Speed:     float64(t.Speed) * 3.6, // m/s -> km/h
+		Heading:   float64(t.Heading),
+	}
 }
