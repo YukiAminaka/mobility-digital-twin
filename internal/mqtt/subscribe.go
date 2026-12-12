@@ -44,12 +44,19 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 		// 接続のたび（再接続を含む）に呼ばれる。ブロックしてはいけない
 		OnConnectionUp: func(cm *autopaho.ConnectionManager, connAck *paho.Connack) {
 			log.Println("mqtt connection up")
-			if _, err := cm.Subscribe(ctx, &paho.Subscribe{
+			suback, err := cm.Subscribe(ctx, &paho.Subscribe{
 				Subscriptions: []paho.SubscribeOptions{
 					{Topic: conf.MQTT.Topic, QoS: 0},
 				},
-			}); err != nil {
-				log.Printf("subscribe error: %v", err)
+			})
+			// 接続が保たれたまま購読だけ失敗するのは主に権限やトピックの設定ミスで、再試行しても直らない可能性が高く、ログに残すだけにする
+			if err != nil {
+				if suback != nil {
+					log.Printf("subscribe error: %v (reason codes: %#x)", err, suback.Reasons)
+				} else {
+					log.Printf("subscribe error: %v", err)
+				}
+				return
 			}
 			log.Printf("subscribed to %s", conf.MQTT.Topic)
 		},
