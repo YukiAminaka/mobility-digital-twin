@@ -11,14 +11,14 @@ import (
 	mdtv1 "github.com/YukiAminaka/mobility-digital-twin/gen/mdt/v1"
 	telemetryv1 "github.com/YukiAminaka/mobility-digital-twin/gen/telemetry/v1"
 	"github.com/YukiAminaka/mobility-digital-twin/internal/config"
-	"github.com/YukiAminaka/mobility-digital-twin/internal/model/hub"
+	"github.com/YukiAminaka/mobility-digital-twin/internal/ws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/eclipse/paho.golang/autopaho"
 	"github.com/eclipse/paho.golang/paho"
 	"google.golang.org/protobuf/proto"
 )
 
-func Subscribe(ctx context.Context, conf *config.Config, h *hub.Hub) {
+func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 	clientID, err := newClientID(ctx, conf.MQTT.ClientID)
 	if err != nil {
 		log.Fatal(err)

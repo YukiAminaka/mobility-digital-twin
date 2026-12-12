@@ -11,14 +11,14 @@ import (
 	"time"
 
 	mdtv1 "github.com/YukiAminaka/mobility-digital-twin/gen/mdt/v1"
-	"github.com/YukiAminaka/mobility-digital-twin/internal/model/hub"
+	"github.com/YukiAminaka/mobility-digital-twin/internal/ws"
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 )
 
-func testServer(t *testing.T) (*hub.Hub, string, <-chan struct{}) {
+func testServer(t *testing.T) (*ws.Hub, string, <-chan struct{}) {
 	t.Helper()
-	h := hub.NewHub()
+	h := ws.NewHub()
 	ended := make(chan struct{}, 32)
 	router := gin.New()
 	handler := handleWebSocket(h)
@@ -157,7 +157,7 @@ func TestShutdownDeadlineUnblocksUnresponsiveClient(t *testing.T) {
 func TestServeStopsOnContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := serve(ctx, &http.Server{Addr: "127.0.0.1:0"}, hub.NewHub(), func(ctx context.Context) {}); err != nil {
+	if err := serve(ctx, &http.Server{Addr: "127.0.0.1:0"}, ws.NewHub(), func(ctx context.Context) {}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -168,7 +168,7 @@ func TestServeReturnsListenError(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	if err := serve(context.Background(), &http.Server{Addr: listener.Addr().String()}, hub.NewHub(), func(ctx context.Context) {}); err == nil {
+	if err := serve(context.Background(), &http.Server{Addr: listener.Addr().String()}, ws.NewHub(), func(ctx context.Context) {}); err == nil {
 		t.Fatal("expected listen failure")
 	}
 }

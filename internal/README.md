@@ -18,7 +18,7 @@ AWS IoT Core / Mosquitto
                          │
                 ┌────────┴────────┐
                 ▼                 ▼
-         Client.Enqueue    Client.Enqueue
+         Client.enqueue    Client.enqueue
                 │                 │
          Client.WriteLoop  Client.WriteLoop
                 │                 │
@@ -83,7 +83,7 @@ RiderID の状態を破棄して新しい RiderID を追加する。
 
 ## 終了処理
 
-`server.Run(ctx)` は SIGINT・SIGTERM または引数の Context の取り消しで終了する。
+`server.Run(ctx context.Context, conf *config.Config)` は SIGINT・SIGTERM または引数の Context の取り消しで終了する。
 HTTP サーバーの起動失敗時も、MQTT の購読を停止してエラーを返す。
 
 1. MQTT の購読を停止し、ブローカから切断するのを待つ。

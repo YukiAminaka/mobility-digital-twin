@@ -25,12 +25,12 @@ func NewDevice(route *Route, start, speedMPS float64, begin time.Time) *Device {
 // 位置は begin からの経過時間で決めるので、送信が遅れても経路上の位置はずれない。
 func (d *Device) Next(now time.Time) *telemetryv1.Telemetry {
 	d.seq++
-	p, heading := d.route.At(d.start + d.speed*now.Sub(d.begin).Seconds())
+	p, heading := d.route.at(d.start + d.speed*now.Sub(d.begin).Seconds())
 	return &telemetryv1.Telemetry{
 		Sequence:    d.seq,
 		TimestampMs: uint64(now.UnixMilli()),
-		LatE7:       int32(math.Round(p.Lat * 1e7)),
-		LonE7:       int32(math.Round(p.Lon * 1e7)),
+		LatE7:       int32(math.Round(p.lat * 1e7)),
+		LonE7:       int32(math.Round(p.lon * 1e7)),
 		Siv:         12,
 		Roll:        -1.456,
 		Pitch:       250.001,

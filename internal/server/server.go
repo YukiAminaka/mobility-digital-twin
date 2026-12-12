@@ -10,14 +10,13 @@ import (
 	"time"
 
 	"github.com/YukiAminaka/mobility-digital-twin/internal/config"
-	"github.com/YukiAminaka/mobility-digital-twin/internal/model/client"
-	"github.com/YukiAminaka/mobility-digital-twin/internal/model/hub"
 	"github.com/YukiAminaka/mobility-digital-twin/internal/mqtt"
+	"github.com/YukiAminaka/mobility-digital-twin/internal/ws"
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 )
 
-func handleWebSocket(h *hub.Hub) gin.HandlerFunc {
+func handleWebSocket(h *ws.Hub) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// シャットダウンフラグが立っていれば、WebSocket接続を拒否
 		// WebSocket接続をシャットダウンしている間にも、HTTPリクエストが来る可能性があるため、ここでチェックする。
@@ -32,7 +31,7 @@ func handleWebSocket(h *hub.Hub) gin.HandlerFunc {
 			return
 		}
 
-		peer := client.NewClient(conn)
+		peer := ws.NewClient(conn)
 		if !h.Register(peer) {
 			// 冒頭のIsShuttingDown()の判定後にWebSocketの停止が始まった場合でも、ここで接続を拒否する。
 			peer.CloseNow()
@@ -57,7 +56,7 @@ func Run(ctx context.Context, conf *config.Config) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	h := hub.NewHub()
+	h := ws.NewHub()
 
 	router := gin.New()
 
@@ -85,7 +84,7 @@ func Run(ctx context.Context, conf *config.Config) error {
 
 // serve は produce を別ゴルーチンで動かしながら HTTP サーバーを起動する。
 // produce は ctx がキャンセルされるまで Hub へ状態を配信し続け、キャンセルされたら戻る。
-func serve(ctx context.Context, srv *http.Server, h *hub.Hub, produce func(ctx context.Context)) error {
+func serve(ctx context.Context, srv *http.Server, h *ws.Hub, produce func(ctx context.Context)) error {
 	producerCtx, stopProducer := context.WithCancel(ctx)
 
 	producerDone := make(chan struct{})
