@@ -119,8 +119,8 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 	log.Println("mqtt connection closed")
 }
 
-// toRiderState は Funnel から届いた Telemetry を WebSocket で配信する RiderState に変換する。
-// Funnel はトピックの末尾に IMSI を付けるので、それを自転車の識別子とする。
+// toRiderState は Funnel を経由したテレメトリデータを WebSocket で配信する RiderState に変換する。
+// Funnel はトピックの末尾に IMSI を付与するので、それを自転車の識別子とする。
 // GNSS の時刻が未確定 (0) のときは受信時刻で代用する。
 func toRiderState(topic string, t *telemetryv1.Telemetry, received time.Time) *mdtv1.RiderState {
 	riderID := topic[strings.LastIndex(topic, "/")+1:]

@@ -36,7 +36,7 @@ WebSocketサーバ
 
 デバイスは `telemetry.v1.Telemetry` を Protocol Buffers でシリアライズしたバイト列をそのまま UDP で送る。
 デバイスの識別子はペイロードに含めず、SORACOM Funnel が転送先トピックの末尾に付ける IMSI
-（`bicycle/telemetry/<IMSI>`）で表す。Go のコードは `gen/telemetry/v1` にある。
+（`bicycle/telemetry/<IMSI>`）で表す。.protoファイルから生成される Go のコードは `gen/telemetry/v1` にある。
 
 | フィールド | 型 | 内容 |
 |---|---|---|
