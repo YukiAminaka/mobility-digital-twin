@@ -3,7 +3,7 @@ services:
     image: eclipse-mosquitto:2
     ports:
       - "127.0.0.1:1883:1883" # MQTT
-      - "127.0.0.1:9001:9001" # WebSocket
+      - "127.0.0.1:19001:9001" # WebSocket
     volumes:
       - type: bind
         source: ./mosquitto/mosquitto.conf
