@@ -2,19 +2,23 @@
 
 `github.com/coder/websocket` を使用し、`/ws` に接続した Unity などへ
 自転車の状態を Protocol Buffers でシリアライズしたバイナリメッセージとして配信する。
-現在のデータソースは1秒ごとに更新するダミーデータ。
-`internal/dummy/sample.gpx` の経路（PLATEAU でインポートした範囲内の周回コース）を
-15 km/h で周回し、進行方向は走行中の区間の方位とする。GPX はバイナリに埋め込む。
+データソースは MQTT ブローカ（本番は AWS IoT Core、ローカルは Mosquitto）。
+`mqtt.Subscribe` が `MQTT_TOPIC`（例: `bicycle/telemetry/#`）を購読し、
+SORACOM Funnel が転送した `telemetry.v1.Telemetry` を `RiderState` に変換して配信する。
+ローカルでは `cmd/funnel-sim` が Funnel と同じ形のメッセージを Mosquitto へ publish する。
 
 ```text
-generateDummyData(ctx, hub, route) / 将来の Kinesis Consumer
+AWS IoT Core / Mosquitto
+                         │ telemetry.v1.Telemetry (トピック: bicycle/telemetry/<IMSI>)
+                         ▼
+              mqtt.Subscribe(ctx, conf, hub)
                          │ *mdtv1.RiderState
                          ▼
                   Hub.Broadcast(state)
                          │
                 ┌────────┴────────┐
                 ▼                 ▼
-         Client.Enqueue    Client.Enqueue
+         Client.enqueue    Client.enqueue
                 │                 │
          Client.WriteLoop  Client.WriteLoop
                 │                 │
@@ -27,16 +31,17 @@ generateDummyData(ctx, hub, route) / 将来の Kinesis Consumer
 定義は [proto/mdt/v1/rider.proto](../proto/mdt/v1/rider.proto)、Go のコードは
 `buf generate` で `gen/mdt/v1` に生成する。
 
-| フィールド | 型 | 内容 |
-|---|---|---|
-| `rider_id` | `string` | 自転車の識別子。例: `rider-01` |
-| `timestamp` | `int64` | Unix ミリ秒 |
-| `latitude` | `double` | 緯度 |
-| `longitude` | `double` | 経度 |
-| `speed` | `double` | 速度（km/h） |
-| `heading` | `double` | 進行方向（度） |
+| フィールド | 型 | 内容 | `Telemetry` からの変換 |
+|---|---|---|---|
+| `rider_id` | `string` | 自転車の識別子。例: `440100000000001` | トピック末尾の IMSI |
+| `timestamp` | `int64` | Unix ミリ秒 | `timestamp_ms`。0（GNSS 時刻未確定）なら受信時刻 |
+| `latitude` | `double` | 緯度 | `lat_e7 / 1e7` |
+| `longitude` | `double` | 経度 | `lon_e7 / 1e7` |
+| `speed` | `double` | 速度（km/h） | `speed`（m/s）× 3.6 |
+| `heading` | `double` | 進行方向（度） | `heading` |
 
-緯度経度から Unity 座標への変換は Unity 側（PLATEAU SDK）で行う。Kinesis との接続は未実装。
+デコードできないメッセージはログに出して捨てる。
+緯度経度から Unity 座標への変換は Unity 側（PLATEAU SDK）で行う。
 `Broadcast` した `*mdtv1.RiderState` は全接続で共有するため、渡した後に変更しない。
 
 ## Hub の接続管理
@@ -78,10 +83,10 @@ RiderID の状態を破棄して新しい RiderID を追加する。
 
 ## 終了処理
 
-`server.Run(ctx)` は SIGINT・SIGTERM または引数の Context の取り消しで終了する。
-HTTP サーバーの起動失敗時も、データ生成を停止してエラーを返す。
+`server.Run(ctx context.Context, conf *config.Config)` は SIGINT・SIGTERM または引数の Context の取り消しで終了する。
+HTTP サーバーの起動失敗時も、MQTT の購読を停止してエラーを返す。
 
-1. ダミーデータ生成を停止し、終了を待つ。
+1. MQTT の購読を停止し、ブローカから切断するのを待つ。
 2. Hub を停止状態にし、新規登録を拒否する。`/ws` は停止中に HTTP 503 を返す。
 3. 既存の接続へ `StatusGoingAway (1001)` を並行して送信する。
 4. 接続の後片付けを待ち、HTTP サーバーを停止する。

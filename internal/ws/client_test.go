@@ -1,4 +1,4 @@
-package client
+package ws
 
 import (
 	"context"
@@ -79,9 +79,9 @@ func readState(ctx context.Context, conn *websocket.Conn) (*mdtv1.RiderState, er
 
 func TestLatestStatePerRider(t *testing.T) {
 	c, remote := connectedClient(t)
-	c.Enqueue(&mdtv1.RiderState{RiderId: "a", Latitude: 1})
-	c.Enqueue(&mdtv1.RiderState{RiderId: "b", Latitude: 2})
-	c.Enqueue(&mdtv1.RiderState{RiderId: "a", Latitude: 3})
+	c.enqueue(&mdtv1.RiderState{RiderId: "a", Latitude: 1})
+	c.enqueue(&mdtv1.RiderState{RiderId: "b", Latitude: 2})
+	c.enqueue(&mdtv1.RiderState{RiderId: "a", Latitude: 3})
 	done := startWriter(c)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -106,7 +106,7 @@ func TestPendingRiderLimit(t *testing.T) {
 	c := NewClient(nil)
 	defer c.cancel()
 	for i := 0; i <= maxPendingRiders; i++ {
-		c.Enqueue(&mdtv1.RiderState{RiderId: fmt.Sprint(i)})
+		c.enqueue(&mdtv1.RiderState{RiderId: fmt.Sprint(i)})
 	}
 	for i := 1; i <= maxPendingRiders; i++ {
 		got, ok := c.next()
@@ -123,7 +123,7 @@ func TestWriteTimeout(t *testing.T) {
 	c, _ := connectedClient(t)
 	c.writeTimeout = 100 * time.Millisecond
 	// The peer does not read; this message exceeds the TCP send buffer.
-	c.Enqueue(&mdtv1.RiderState{RiderId: strings.Repeat("x", 8<<20)})
+	c.enqueue(&mdtv1.RiderState{RiderId: strings.Repeat("x", 8<<20)})
 	start := time.Now()
 	err := waitWriter(t, startWriter(c))
 	if !errors.Is(err, context.DeadlineExceeded) {

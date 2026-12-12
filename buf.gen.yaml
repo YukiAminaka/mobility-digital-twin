@@ -9,3 +9,8 @@ plugins:
   - local: ["go", "tool", "protoc-gen-go"]
     out: gen
     opt: paths=source_relative
+inputs:
+  - git_repo: https://github.com/YukiAminaka/Wio-LTE-mobility-tracker.git
+    ref: a150ac33914f2266729de7b8c5cb73e432c9dd99
+    subdir: proto
+  - directory: proto
