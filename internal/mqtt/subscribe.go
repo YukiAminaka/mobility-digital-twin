@@ -121,8 +121,11 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = c.Disconnect(shutdownCtx)
-	<-c.Done()
+	// Disconnect は接続管理処理の終了 (c.Done()) まで待つ
+	if err := c.Disconnect(shutdownCtx); err != nil {
+		log.Printf("mqtt disconnect: %v", err)
+		return
+	}
 	log.Println("mqtt connection closed")
 }
 

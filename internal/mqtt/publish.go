@@ -82,7 +82,10 @@ func (p *Publisher) Publish(ctx context.Context, topic string, payload []byte) e
 func (p *Publisher) Close() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = p.cm.Disconnect(shutdownCtx)
-	<-p.cm.Done()
+	// Disconnectは、（接続が確立されている場合は）接続を閉じ、実行中のプロセスをすべて終了させてから制御を戻します。
+	if err := p.cm.Disconnect(shutdownCtx); err != nil {
+		log.Printf("publish: mqtt disconnect: %v", err)
+		return
+	}
 	log.Println("publish: mqtt connection closed")
 }
