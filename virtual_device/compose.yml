@@ -49,8 +49,8 @@ services:
       - ../internal:/app/internal:ro
       - ../gen:/app/gen:ro
       - ../.air.device-sim.toml:/app/.air.device-sim.toml:ro
-      - go-mod-cache:/go/pkg/mod
-      - go-build-cache:/root/.cache/go-build
+      - go-mod-cache:/home/appuser/go/pkg/mod
+      - go-build-cache:/home/appuser/.cache/go-build
     # air のビルド成果物を /tmp/air に置いて実行するため、exec を付ける（tmpfs の既定は noexec）
     tmpfs:
       - /tmp:exec

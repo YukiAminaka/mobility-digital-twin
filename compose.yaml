@@ -25,8 +25,8 @@ services:
     command: ["air", "-c", ".air.funnel-sim.toml"]
     volumes:
       - .:/app:ro
-      - go-mod-cache:/go/pkg/mod
-      - go-build-cache:/root/.cache/go-build
+      - go-mod-cache:/home/appuser/go/pkg/mod
+      - go-build-cache:/home/appuser/.cache/go-build
     environment:
       MQTT_URL: "mqtt://mosquitto:1883"
       DEVICE_COUNT: "${DEVICE_COUNT:-1}"
@@ -45,8 +45,8 @@ services:
       - "8080:8080"
     volumes:
       - .:/app:ro
-      - go-mod-cache:/go/pkg/mod
-      - go-build-cache:/root/.cache/go-build
+      - go-mod-cache:/home/appuser/go/pkg/mod
+      - go-build-cache:/home/appuser/.cache/go-build
     environment:
       MQTT_SERVER_URL: "ws://mosquitto:9001"
       MQTT_CLIENT_ID: "websocket-server"
