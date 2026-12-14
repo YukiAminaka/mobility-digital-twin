@@ -1,0 +1,63 @@
+#:schema https://json.schemastore.org/any.json
+
+# funnel-sim の開発用ホットリロード設定（compose.yaml の pub から使う）
+env_files = []
+root = "."
+testdata_dir = "testdata"
+# ビルド成果物は bind mount したプロジェクト内に置かず、コンテナ内の /tmp に出す
+tmp_dir = "/tmp/air"
+
+[build]
+  args_bin = []
+  bin = "/tmp/air/funnel-sim"
+  # コンテナ内ではリポジトリの所有者と実行ユーザーが異なり VCS 情報の取得に失敗するため -buildvcs=false を付ける
+  cmd = "go build -buildvcs=false -o /tmp/air/funnel-sim ./cmd/funnel-sim"
+  delay = 500
+  entrypoint = ["/tmp/air/funnel-sim"]
+  exclude_dir = [".git", ".github", "env", "mosquitto", "proto", "terraform", "virtual_device"]
+  exclude_file = []
+  exclude_regex = ["_test\\.go$"]
+  exclude_unchanged = false
+  follow_symlink = false
+  full_bin = ""
+  ignore_dangerous_root_dir = false
+  include_dir = []
+  include_ext = ["go"]
+  include_file = []
+  # 終了時に DISCONNECT を送れるよう、SIGKILL ではなく SIGINT で止める
+  kill_delay = "3s"
+  log = "build-errors.log"
+  poll = false
+  poll_interval = 0
+  post_cmd = []
+  pre_cmd = []
+  rerun = false
+  rerun_delay = 500
+  send_interrupt = true
+  stop_on_error = true
+
+[color]
+  app = ""
+  build = "yellow"
+  main = "magenta"
+  mode = ""
+  runner = "green"
+  watcher = "cyan"
+
+[log]
+  main_only = false
+  silent = false
+  time = false
+
+[misc]
+  clean_on_exit = true
+
+[proxy]
+  app_port = 0
+  app_start_timeout = 0
+  enabled = false
+  proxy_port = 0
+
+[screen]
+  clear_on_rebuild = false
+  keep_scroll = true

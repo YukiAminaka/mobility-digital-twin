@@ -1,16 +1,15 @@
-package hub
+package ws
 
 import (
 	"context"
 	"sync"
 
 	mdtv1 "github.com/YukiAminaka/mobility-digital-twin/gen/mdt/v1"
-	"github.com/YukiAminaka/mobility-digital-twin/internal/model/client"
 )
 
 type Hub struct {
 	mu       sync.Mutex
-	clients  map[*client.Client]struct{}
+	clients  map[*Client]struct{}
 	stopping bool
 	sessions sync.WaitGroup
 	stopOnce sync.Once
@@ -18,7 +17,7 @@ type Hub struct {
 }
 
 func NewHub() *Hub {
-	return &Hub{clients: make(map[*client.Client]struct{}), done: make(chan struct{})}
+	return &Hub{clients: make(map[*Client]struct{}), done: make(chan struct{})}
 }
 
 func (h *Hub) IsShuttingDown() bool {
@@ -28,7 +27,7 @@ func (h *Hub) IsShuttingDown() bool {
 }
 
 // Register と Shutdown の判定を同じロックで行い、停止中の登録を拒否する。
-func (h *Hub) Register(c *client.Client) bool {
+func (h *Hub) Register(c *Client) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.stopping {
@@ -42,7 +41,7 @@ func (h *Hub) Register(c *client.Client) bool {
 }
 
 // Unregister は接続ハンドラの後片付けが完了してから呼ぶ。
-func (h *Hub) Unregister(c *client.Client) {
+func (h *Hub) Unregister(c *Client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if _, exists := h.clients[c]; exists {
@@ -58,7 +57,7 @@ func (h *Hub) Broadcast(state *mdtv1.RiderState) {
 		return
 	}
 	for c := range h.clients {
-		c.Enqueue(state)
+		c.enqueue(state)
 	}
 }
 
@@ -68,7 +67,7 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 		h.mu.Lock()
 		h.stopping = true
 		// 接続一覧の取得
-		clients := make([]*client.Client, 0, len(h.clients))
+		clients := make([]*Client, 0, len(h.clients))
 		for c := range h.clients {
 			clients = append(clients, c)
 		}
@@ -80,7 +79,7 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 				closing.Add(1)
 				go func() {
 					defer closing.Done()
-					c.Close(ctx)
+					c.closeGracefully(ctx)
 				}()
 			}
 			closing.Wait()    // 全てのクライアントの終了処理が完了するまで待つ

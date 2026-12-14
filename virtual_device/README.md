@@ -1,15 +1,16 @@
 ## 仮想デバイス
 
-仮想的に生成したGPSデータを、SORACOM ArcとSORACOM Funnelを経由してUDPで送信します。
+実機（Wio LTE）の代わりに [`cmd/device-sim`](../cmd/device-sim/main.go) を動かし、走行データをSORACOM ArcとSORACOM Funnelを経由してUDPで送信します。
 
 ```text
-gps-sender container
-  └─ UDP JSON → funnel.soracom.io:23080
+device container (cmd/device-sim)
+  └─ UDP protobuf → funnel.soracom.io:23080
        └─ soratun container / SORACOM Arc
-            └─ SORACOM Funnel → 設定済みの転送先
+            └─ SORACOM Funnel（AWS IoTアダプタ）
+                 └─ AWS IoT Core: bicycle/telemetry/<IMSI>
 ```
 
-`gps-sender` は `soratun` コンテナのネットワーク名前空間を共有します。Arc用のインターフェースとルートはコンテナ内だけに作られ、PCのルーティングには影響しません。
+`device` は `soratun` コンテナのネットワーク名前空間を共有します。Arc用のインターフェースとルートはコンテナ内だけに作られ、PCのルーティングには影響しません。
 
 ### 前提条件
 
@@ -17,8 +18,9 @@ gps-sender container
 - ホストのLinuxカーネルでTUN/TAPが利用できること
 - ホストの `/dev/net/tun` をUID 65532から読み書きできること（[TUNデバイスの権限を確認する](#tunデバイスの権限を確認する)）
 - SORACOM ArcのバーチャルSIM/Subscriberを作成済みであること
-- バーチャルSIM/Subscriberが所属するグループでSORACOM Funnelが有効であること
-- Funnelの送信データ形式がJSONに設定されていること
+- バーチャルSIM/Subscriberが所属するグループで、SORACOM FunnelのAWS IoTアダプタが次のとおり設定されていること
+  - 転送先URLのトピックの末尾が `#{imsi}`（例: `bicycle/telemetry/#{imsi}`）
+  - コンテンツタイプが「バイナリ」で、「ペイロードのみ転送する」と「Send Payload as Binary」がON
 
 ### TUNデバイスの権限を確認する
 
@@ -81,10 +83,12 @@ docker compose up --build
 
 初回ビルド時に、CPUアーキテクチャに合った `soratun` v1.2.8を公式GitHub Releasesから取得し、SHA-256を検証してイメージにインストールします。PCへの `soratun` のインストールは不要です。
 
-正常に送信できると、`gps-sender` のログにFunnelからの `200` 応答と送信JSONが表示されます。
+`device` はリポジトリのルートの `Dockerfile.dev` を使い、起動時にairで `cmd/device-sim` をビルドして実行します。`cmd/`・`internal/`・`gen/` の変更はホットリロードされます。ソースはビルドに必要なものだけをマウントし、`arc.json` はコンテナから見えません。
+
+正常に送信できると、`device` のログにFunnelからの `200` 応答と送信内容が表示されます。
 
 ```text
-gps-sender-1  | ... Sent seq=1 response='200' payload={"device_id":"bike-001",...}
+device-1  | ... sent seq=1 response="200" (43 bytes) sequence:1 timestamp_ms:... lat_e7:357494442 lon_e7:1398062215 ...
 ```
 
 Funnel側の設定によって応答内容は異なる場合があります。UDP応答がタイムアウトしても送信自体が失敗したとは限りませんが、継続して応答がない場合は、Arcのセッション、`arcAllowedIPs`、バーチャルSIM/Subscriberのグループ設定、Funnelのエラーログを確認してください。
@@ -101,41 +105,32 @@ SORACOMユーザーコンソールの **SIM管理** で `arc.json` の `simId` �
 
 ```bash
 docker compose up --build -d
-docker compose logs -f gps-sender
+docker compose logs -f device
 docker compose down
 ```
 
 ### 送信データ
 
-初期値では5秒ごとに東京駅付近から移動するデータを送信します。
+[`internal/dummy/sample.gpx`](../internal/dummy/sample.gpx) の周回コースを走るデータを、初期値では5秒ごとに送信します。ペイロードはデバイス側リポジトリの `telemetry.v1.Telemetry` をprotobufでシリアライズしたバイト列で、デバイスの識別子は含みません。転送先のトピックの末尾に付くIMSIは、`arc.json` のバーチャルSIM/Subscriberで決まります。
 
-```json
-{
-  "device_id": "bike-001",
-  "seq": 1,
-  "timestamp": 1720000000000,
-  "lat": 35.681236,
-  "lon": 139.767125,
-  "speed": 8.5,
-  "role": -1.456,
-  "pitch": 250.001,
-  "heading": 90.0
-}
-```
+| フィールド | 内容 |
+|---|---|
+| `sequence` | 送信ごとの通し番号（起動時に1から） |
+| `timestamp_ms` | UNIX時刻 [ms] |
+| `lat_e7` / `lon_e7` | 緯度・経度 [deg * 1e7] |
+| `siv` | 捕捉衛星数（固定値 12） |
+| `roll` / `pitch` | 姿勢角 [deg]（固定値） |
+| `heading` | 走行中の区間の方位 [deg] |
+| `speed` | 速度 [m/s] |
 
 設定できる値は [`.env.example`](./.env.example) を参照してください。1秒間隔など高頻度でFunnelを利用する場合は、SORACOMの利用条件と料金も確認してください。
 
-### ローカルテスト
-
-GPS生成処理はSORACOMへ接続せずにテストできます。
-
-```bash
-cd data_sender
-python -m unittest -v
-```
+### ローカルでの確認
 
 Compose設定の展開結果は次のコマンドで確認できます。
 
 ```bash
 docker compose config
 ```
+
+SORACOMを通さずにMQTTブローカまでの経路を試す場合は、リポジトリのルートの `compose.yaml`（`cmd/funnel-sim`）を使ってください。

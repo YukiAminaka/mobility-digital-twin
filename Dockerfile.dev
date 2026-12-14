@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1
+# check=error=true
+
+# 開発用イメージ（compose.yaml の pub / sub と virtual_device/compose.yml の device で共用）。
+# ソースは compose で /app に bind mount し、air でホットリロードする。
+# 起動するコマンドは compose の command で air の設定ファイル（.air.<コマンド名>.toml）を指定して切り替える
+ARG GO_VERSION=1.26
+FROM golang:${GO_VERSION}
+
+WORKDIR /app
+
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    GOBIN=/usr/local/bin go install github.com/air-verse/air@v1.67.4
+
+RUN groupadd --gid 1000 appuser \
+    && useradd --uid 1000 --gid appuser --create-home appuser
+
+ENV GOPATH=/home/appuser/go
+ENV GOCACHE=/home/appuser/.cache/go-build
+ENV PATH=$PATH:$GOPATH/bin
+
+RUN mkdir -p "${GOPATH}/pkg/mod" "${GOCACHE}" \
+    && chown -R appuser:appuser /home/appuser /app
+
+USER appuser:appuser
+
+CMD ["air", "-c", ".air.websocket-server.toml"]

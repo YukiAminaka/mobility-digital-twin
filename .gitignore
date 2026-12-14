@@ -1,5 +1,5 @@
 # env files
-.env
+*.env
 
 # soratun config
 arc.json

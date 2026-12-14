@@ -1,4 +1,4 @@
-package client
+package ws
 
 import (
 	"context"
@@ -40,9 +40,9 @@ func NewClient(conn *websocket.Conn) *Client {
 	}
 }
 
-// Enqueue は送信待ちリストへの追加を行う。ネットワークI/Oは持っていません。
+// enqueue は送信待ちリストへの追加を行う。ネットワークI/Oは持っていません。
 // 同一 RiderID の未送信状態は置換し、台数の上限を超える場合は最も古くから待っている RiderID を除く。
-func (c *Client) Enqueue(state *mdtv1.RiderState) {
+func (c *Client) enqueue(state *mdtv1.RiderState) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// 送信待ち状態のリストを先頭から走査して、引数state(新しいライダーの状態)とRiderIDが一致した要素があれば置換する。
@@ -149,9 +149,9 @@ func (c *Client) WriteLoop(ctx context.Context) error {
 	}
 }
 
-// Close はサーバー停止時に呼び出され、closeフレームを送って接続を正常に終了する。
+// closeGracefully はサーバー停止時に呼び出され、closeフレームを送って接続を正常に終了する。
 // ctx がキャンセルされた場合は Close 処理を中断し、Run を強制終了させる。
-func (c *Client) Close(ctx context.Context) {
+func (c *Client) closeGracefully(ctx context.Context) {
 	stop := context.AfterFunc(ctx, c.cancel)
 	defer stop()
 	_ = c.conn.Close(websocket.StatusGoingAway, "server shutting down")

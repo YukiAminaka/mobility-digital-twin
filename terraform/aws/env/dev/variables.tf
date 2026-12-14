@@ -50,9 +50,3 @@ variable "soracom_funnel_iot_external_id" {
   type        = string
   sensitive   = true
 }
-
-variable "soracom_funnel_kinesis_external_id" {
-  description = "External ID to register in SORACOM credential store"
-  type        = string
-  sensitive   = true
-}
