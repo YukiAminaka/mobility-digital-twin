@@ -9,6 +9,8 @@
 //
 // Harvest は UDP で届いたバイナリを Base64 にして保存するので、デコードしたバイト列
 // (telemetry.v1.Telemetry を protobuf でシリアライズしたもの) をそのまま publish する。
+// 送信先のトピックの末尾には、Funnel と同じく IMSI を付ける。IMSI はデータエントリの resourceId
+// (resourceType が Subscriber のとき) から取り、環境変数 IMSI を指定したときはそちらを使う。
 // 送信間隔は Harvest に記録された受信時刻の差を REPLAY_SPEED で割ったものにする。
 package main
 
@@ -39,20 +41,23 @@ type Config struct {
 	ClientID    string  `env:"MQTT_CLIENT_ID" envDefault:"harvest-replay"`
 	TopicPrefix string  `env:"MQTT_TOPIC_PREFIX" envDefault:"bicycle/telemetry"`
 	File        string  `env:"HARVEST_FILE,notEmpty"`
-	IMSI        string  `env:"IMSI,notEmpty"` // Harvest のデータエントリには IMSI が含まれないので指定する
+	IMSI        string  `env:"IMSI"` // 指定するとデータエントリの resourceId の代わりに使う
 	Speed       float64 `env:"REPLAY_SPEED" envDefault:"1"`
 	Loop        bool    `env:"REPLAY_LOOP" envDefault:"false"`
 }
 
 // entry は Harvest Data のデータエントリ (getDataEntries のレスポンスの 1 要素)。
 type entry struct {
-	Time        int64  `json:"time"` // Harvest が受信した時刻 (UNIX ミリ秒)
-	ContentType string `json:"contentType"`
-	Content     string `json:"content"`
+	Time         int64  `json:"time"` // Harvest が受信した時刻 (UNIX ミリ秒)
+	ContentType  string `json:"contentType"`
+	Content      string `json:"content"`
+	ResourceType string `json:"resourceType"`
+	ResourceID   string `json:"resourceId"` // resourceType が Subscriber なら IMSI
 }
 
 type record struct {
 	time    int64
+	imsi    string
 	payload []byte
 }
 
@@ -75,7 +80,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("REPLAY_SPEED must be positive, got %g", conf.Speed)
 	}
 
-	records, err := load(conf.File)
+	records, err := load(conf.File, conf.IMSI)
 	if err != nil {
 		return err
 	}
@@ -89,11 +94,10 @@ func run(ctx context.Context) error {
 	}
 	defer pub.Close()
 
-	topic := conf.TopicPrefix + "/" + conf.IMSI
-	log.Printf("replaying %d record(s) from %s to %s on %s (x%g)", len(records), conf.File, conf.MQTTURL, topic, conf.Speed)
+	log.Printf("replaying %d record(s) from %s to %s on %s/<IMSI> (x%g)", len(records), conf.File, conf.MQTTURL, conf.TopicPrefix, conf.Speed)
 
 	for {
-		if err := replay(ctx, pub, topic, records, conf.Speed); err != nil {
+		if err := replay(ctx, pub, conf.TopicPrefix, records, conf.Speed); err != nil {
 			return err
 		}
 		if !conf.Loop || ctx.Err() != nil {
@@ -104,7 +108,7 @@ func run(ctx context.Context) error {
 }
 
 // replay は records を記録時の間隔で publish する。ctx が取り消されたら nil を返す。
-func replay(ctx context.Context, pub *mqtt.Publisher, topic string, records []record, speed float64) error {
+func replay(ctx context.Context, pub *mqtt.Publisher, topicPrefix string, records []record, speed float64) error {
 	begin := time.Now()
 	for _, r := range records {
 		// 1 件ずつ待つと publish にかかった時間の分だけ遅れていくので、開始時刻からの経過時間で待つ
@@ -115,6 +119,7 @@ func replay(ctx context.Context, pub *mqtt.Publisher, topic string, records []re
 		case <-time.After(time.Until(begin.Add(offset))):
 		}
 
+		topic := topicPrefix + "/" + r.imsi
 		var msg telemetryv1.Telemetry
 		if err := proto.Unmarshal(r.payload, &msg); err != nil {
 			// websocket-server と同じく、デコードできないものも流してサーバ側の扱いを確かめられるようにする
@@ -130,7 +135,8 @@ func replay(ctx context.Context, pub *mqtt.Publisher, topic string, records []re
 }
 
 // load は soracom-cli が出力したデータエントリを読み、受信時刻の古い順に並べて返す。
-func load(path string) ([]record, error) {
+// imsi が空でなければ、すべてのレコードをその IMSI のものとして扱う。
+func load(path, imsi string) ([]record, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -149,7 +155,15 @@ func load(path string) ([]record, error) {
 			log.Printf("skip entry: time=%d contentType=%q: %v", e.Time, e.ContentType, err)
 			continue
 		}
-		records = append(records, record{time: e.Time, payload: payload})
+		id := imsi
+		if id == "" {
+			if e.ResourceType != "Subscriber" || e.ResourceID == "" {
+				log.Printf("skip entry: time=%d resourceType=%q: no IMSI; set IMSI to replay it", e.Time, e.ResourceType)
+				continue
+			}
+			id = e.ResourceID
+		}
+		records = append(records, record{time: e.Time, imsi: id, payload: payload})
 	}
 	// --sort desc (soracom-cli の既定) で取得したファイルでも古い順に流す
 	slices.SortStableFunc(records, func(a, b record) int { return cmp.Compare(a.time, b.time) })
