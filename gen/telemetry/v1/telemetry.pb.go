@@ -40,10 +40,16 @@ type Telemetry struct {
 	// 姿勢角 [deg]
 	Roll  float32 `protobuf:"fixed32,6,opt,name=roll,proto3" json:"roll,omitempty"`
 	Pitch float32 `protobuf:"fixed32,7,opt,name=pitch,proto3" json:"pitch,omitempty"`
-	// 方位 [deg]
+	// 進行方向 [deg]（真北 0、時計回り、0〜360）。GNSS の headMot から得る。
+	// 低速時や fix_ok = false の間は信頼できないので、最後に有効だった値を保持する。
+	// 一度も有効な値が得られていなければ 0。
 	Heading float32 `protobuf:"fixed32,8,opt,name=heading,proto3" json:"heading,omitempty"`
-	// 速度 [m/s]
-	Speed         float32 `protobuf:"fixed32,9,opt,name=speed,proto3" json:"speed,omitempty"`
+	// 速度 [m/s]。fix_ok = false のときは 0。
+	Speed float32 `protobuf:"fixed32,9,opt,name=speed,proto3" json:"speed,omitempty"`
+	// 位置・速度が現在の有効な測位かどうか。
+	// GNSS が測位有効 (gnssFixOK) と判定し、かつその PVT を直近に受信している場合のみ true。
+	// false のとき lat_e7 / lon_e7 は最後に受信した位置（現在位置として扱わないこと）。
+	FixOk         bool `protobuf:"varint,10,opt,name=fix_ok,json=fixOk,proto3" json:"fix_ok,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -141,11 +147,18 @@ func (x *Telemetry) GetSpeed() float32 {
 	return 0
 }
 
+func (x *Telemetry) GetFixOk() bool {
+	if x != nil {
+		return x.FixOk
+	}
+	return false
+}
+
 var File_telemetry_v1_telemetry_proto protoreflect.FileDescriptor
 
 const file_telemetry_v1_telemetry_proto_rawDesc = "" +
 	"\n" +
-	"\x1ctelemetry/v1/telemetry.proto\x12\ftelemetry.v1\"\xe4\x01\n" +
+	"\x1ctelemetry/v1/telemetry.proto\x12\ftelemetry.v1\"\xfb\x01\n" +
 	"\tTelemetry\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\rR\bsequence\x12!\n" +
 	"\ftimestamp_ms\x18\x02 \x01(\x04R\vtimestampMs\x12\x15\n" +
@@ -155,7 +168,9 @@ const file_telemetry_v1_telemetry_proto_rawDesc = "" +
 	"\x04roll\x18\x06 \x01(\x02R\x04roll\x12\x14\n" +
 	"\x05pitch\x18\a \x01(\x02R\x05pitch\x12\x18\n" +
 	"\aheading\x18\b \x01(\x02R\aheading\x12\x14\n" +
-	"\x05speed\x18\t \x01(\x02R\x05speedB\xbe\x01\n" +
+	"\x05speed\x18\t \x01(\x02R\x05speed\x12\x15\n" +
+	"\x06fix_ok\x18\n" +
+	" \x01(\bR\x05fixOkB\xbe\x01\n" +
 	"\x10com.telemetry.v1B\x0eTelemetryProtoP\x01ZIgithub.com/YukiAminaka/mobility-digital-twin/gen/telemetry/v1;telemetryv1\xa2\x02\x03TXX\xaa\x02\fTelemetry.V1\xca\x02\fTelemetry\\V1\xe2\x02\x18Telemetry\\V1\\GPBMetadata\xea\x02\rTelemetry::V1b\x06proto3"
 
 var (

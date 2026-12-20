@@ -77,7 +77,11 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 						log.Printf("failed to decode telemetry on topic %s: %v", pr.Packet.Topic, err)
 						return true, nil
 					}
-					h.Broadcast(toRiderState(pr.Packet.Topic, &t, time.Now()))
+					state, ok := toRiderState(pr.Packet.Topic, &t, time.Now())
+					if !ok {
+						return true, nil
+					}
+					h.Broadcast(state)
 					return true, nil
 				}},
 			OnClientError: func(err error) {
@@ -132,7 +136,13 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 // toRiderState は Funnel を経由したテレメトリデータを WebSocket で配信する RiderState に変換する。
 // Funnel はトピックの末尾に IMSI を付与するので、それを自転車の識別子とする。
 // GNSS の時刻が未確定 (0) のときは受信時刻で代用する。
-func toRiderState(topic string, t *telemetryv1.Telemetry, received time.Time) *mdtv1.RiderState {
+// 測位を失っている (fix_ok = false) 間も、最後に測位できた位置として fix_ok を付けて配信する。
+// ただし一度も測位できていない (位置が 0,0) ときは配信する位置がないので、false を返す。
+func toRiderState(topic string, t *telemetryv1.Telemetry, received time.Time) (*mdtv1.RiderState, bool) {
+	if !t.FixOk && t.LatE7 == 0 && t.LonE7 == 0 {
+		return nil, false
+	}
+
 	riderID := topic[strings.LastIndex(topic, "/")+1:]
 
 	timestamp := int64(t.TimestampMs)
@@ -147,5 +157,6 @@ func toRiderState(topic string, t *telemetryv1.Telemetry, received time.Time) *m
 		Longitude: float64(t.LonE7) / 1e7,
 		Speed:     float64(t.Speed) * 3.6, // m/s -> km/h
 		Heading:   float64(t.Heading),
-	}
+		FixOk:     t.FixOk,
+	}, true
 }
