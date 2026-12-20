@@ -47,8 +47,9 @@ WebSocketサーバ
 | `siv` | `uint32` | 捕捉衛星数 |
 | `roll` | `float` | ロール角（度） |
 | `pitch` | `float` | ピッチ角（度） |
-| `heading` | `float` | 方位（度） |
-| `speed` | `float` | 速度（m/s） |
+| `heading` | `float` | 進行方向（度）。真北 0、時計回り、0〜360。低速時や `fix_ok` が false の間は最後の値を保持 |
+| `speed` | `float` | 速度（m/s）。`fix_ok` が false のときは 0 |
+| `fix_ok` | `bool` | 位置・速度が現在の有効な測位かどうか。false のとき `lat_e7` / `lon_e7` は最後に測位できた位置（一度も測位できていなければ 0） |
 
 値の例（protobuf のテキスト形式）:
 
@@ -62,6 +63,7 @@ roll: -1.456
 pitch: 250.001
 heading: 90.0
 speed: 4.2
+fix_ok: true
 ```
 
 WebSocket でシミュレータへ配信するデータ（`mdt.v1.RiderState`）と変換方法は

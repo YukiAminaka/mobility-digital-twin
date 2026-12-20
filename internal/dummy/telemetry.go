@@ -36,5 +36,6 @@ func (d *Device) Next(now time.Time) *telemetryv1.Telemetry {
 		Pitch:       250.001,
 		Heading:     float32(heading),
 		Speed:       float32(d.speed),
+		FixOk:       true,
 	}
 }

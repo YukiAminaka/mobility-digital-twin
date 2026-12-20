@@ -39,7 +39,9 @@ AWS IoT Core / Mosquitto
 | `longitude` | `double` | 経度 | `lon_e7 / 1e7` |
 | `speed` | `double` | 速度（km/h） | `speed`（m/s）× 3.6 |
 | `heading` | `double` | 進行方向（度） | `heading` |
+| `fix_ok` | `bool` | 位置・速度が現在の有効な測位かどうか。false のとき緯度経度は最後に測位できた位置 | `fix_ok` |
 
+`fix_ok` が false で `lat_e7` / `lon_e7` がともに 0（一度も測位できていない）のレコードは、配信する位置がないので配信しない。
 デコードできないメッセージはログに出して捨てる。
 緯度経度から Unity 座標への変換は Unity 側（PLATEAU SDK）で行う。
 `Broadcast` した `*mdtv1.RiderState` は全接続で共有するため、渡した後に変更しない。

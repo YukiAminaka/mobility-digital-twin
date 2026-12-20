@@ -23,13 +23,16 @@ const (
 
 // WebSocket でシミュレータへ配信する自転車1台分の状態。
 type RiderState struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RiderId       string                 `protobuf:"bytes,1,opt,name=rider_id,json=riderId,proto3" json:"rider_id,omitempty"`
-	Timestamp     int64                  `protobuf:"varint,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"` // Unix time (ms)
-	Latitude      float64                `protobuf:"fixed64,3,opt,name=latitude,proto3" json:"latitude,omitempty"`
-	Longitude     float64                `protobuf:"fixed64,4,opt,name=longitude,proto3" json:"longitude,omitempty"`
-	Speed         float64                `protobuf:"fixed64,5,opt,name=speed,proto3" json:"speed,omitempty"`     // km/h
-	Heading       float64                `protobuf:"fixed64,6,opt,name=heading,proto3" json:"heading,omitempty"` // degrees
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	RiderId   string                 `protobuf:"bytes,1,opt,name=rider_id,json=riderId,proto3" json:"rider_id,omitempty"`
+	Timestamp int64                  `protobuf:"varint,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"` // Unix time (ms)
+	Latitude  float64                `protobuf:"fixed64,3,opt,name=latitude,proto3" json:"latitude,omitempty"`
+	Longitude float64                `protobuf:"fixed64,4,opt,name=longitude,proto3" json:"longitude,omitempty"`
+	Speed     float64                `protobuf:"fixed64,5,opt,name=speed,proto3" json:"speed,omitempty"`     // km/h
+	Heading   float64                `protobuf:"fixed64,6,opt,name=heading,proto3" json:"heading,omitempty"` // degrees
+	// 位置・速度が現在の有効な測位かどうか。デバイスの fix_ok をそのまま渡す。
+	// false のとき latitude / longitude は最後に測位できた位置で、speed は 0。
+	FixOk         bool `protobuf:"varint,7,opt,name=fix_ok,json=fixOk,proto3" json:"fix_ok,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -106,11 +109,18 @@ func (x *RiderState) GetHeading() float64 {
 	return 0
 }
 
+func (x *RiderState) GetFixOk() bool {
+	if x != nil {
+		return x.FixOk
+	}
+	return false
+}
+
 var File_mdt_v1_rider_proto protoreflect.FileDescriptor
 
 const file_mdt_v1_rider_proto_rawDesc = "" +
 	"\n" +
-	"\x12mdt/v1/rider.proto\x12\x06mdt.v1\"\xaf\x01\n" +
+	"\x12mdt/v1/rider.proto\x12\x06mdt.v1\"\xc6\x01\n" +
 	"\n" +
 	"RiderState\x12\x19\n" +
 	"\brider_id\x18\x01 \x01(\tR\ariderId\x12\x1c\n" +
@@ -118,7 +128,8 @@ const file_mdt_v1_rider_proto_rawDesc = "" +
 	"\blatitude\x18\x03 \x01(\x01R\blatitude\x12\x1c\n" +
 	"\tlongitude\x18\x04 \x01(\x01R\tlongitude\x12\x14\n" +
 	"\x05speed\x18\x05 \x01(\x01R\x05speed\x12\x18\n" +
-	"\aheading\x18\x06 \x01(\x01R\aheadingB\x90\x01\n" +
+	"\aheading\x18\x06 \x01(\x01R\aheading\x12\x15\n" +
+	"\x06fix_ok\x18\a \x01(\bR\x05fixOkB\x90\x01\n" +
 	"\n" +
 	"com.mdt.v1B\n" +
 	"RiderProtoP\x01Z=github.com/YukiAminaka/mobility-digital-twin/gen/mdt/v1;mdtv1\xa2\x02\x03MXX\xaa\x02\x06Mdt.V1\xca\x02\x06Mdt\\V1\xe2\x02\x12Mdt\\V1\\GPBMetadata\xea\x02\aMdt::V1b\x06proto3"
