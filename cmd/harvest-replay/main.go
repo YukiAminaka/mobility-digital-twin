@@ -87,6 +87,10 @@ func run(ctx context.Context) error {
 	if len(records) == 0 {
 		return fmt.Errorf("no telemetry in %s", conf.File)
 	}
+	// 記録期間が 0 (1 件だけ、または全件が同じ受信時刻) だと、1 周の間に待つ時間がなく、繰り返すと待たずに送り続ける
+	if conf.Loop && records[len(records)-1].time == records[0].time {
+		return fmt.Errorf("REPLAY_LOOP needs records spanning a positive duration, but all records in %s have the same time", conf.File)
+	}
 
 	pub, err := mqtt.NewPublisher(ctx, conf.MQTTURL, conf.ClientID)
 	if err != nil {
