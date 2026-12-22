@@ -73,17 +73,26 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 			OnPublishReceived: []func(paho.PublishReceived) (bool, error){
 				func(pr paho.PublishReceived) (bool, error) {
 					receivedAt := time.Now() // t2
+					riderID := pr.Packet.Topic[strings.LastIndex(pr.Packet.Topic, "/")+1:]
 
 					var t telemetryv1.Telemetry
 					if err := proto.Unmarshal(pr.Packet.Payload, &t); err != nil {
 						// 壊れたメッセージは捨てて、後続のメッセージの受信を続ける
 						log.Printf("failed to decode telemetry on topic %s: %v", pr.Packet.Topic, err)
+						// sequence が読めないので、欠損の原因として件数を数えられるよう別のイベントにする
+						slog.Debug("measurement",
+							"event", "mqtt_decode_failed",
+							"rider_id", riderID,
+							"timestamp_ms", receivedAt.UnixMilli(),
+							"payload_bytes", len(pr.Packet.Payload),
+							"error", err.Error(),
+						)
 						return true, nil
 					}
 
 					slog.Debug("measurement",
 						"event", "mqtt_received",
-						"rider_id", pr.Packet.Topic[strings.LastIndex(pr.Packet.Topic, "/")+1:],
+						"rider_id", riderID,
 						"sequence", t.Sequence,
 						"timestamp_ms", receivedAt.UnixMilli(),
 						"measured_at_ms", t.TimestampMs, // 元のセンサ計測時刻t0
