@@ -108,20 +108,20 @@ func Run(ctx context.Context, conf *config.Config) error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	return serve(ctx, srv, h, func(ctx context.Context) {
-		mqtt.Subscribe(ctx, conf, h)
+	return serve(ctx, srv, h, func(ctx context.Context) error {
+		return mqtt.Subscribe(ctx, conf, h)
 	})
 }
 
 // serve は produce を別ゴルーチンで動かしながら HTTP サーバーを起動する。
 // produce は ctx がキャンセルされるまで Hub へ状態を配信し続け、キャンセルされたら戻る。
-func serve(ctx context.Context, srv *http.Server, h *ws.Hub, produce func(ctx context.Context)) error {
+// produce がエラーで戻ったときは、HTTP サーバーの起動に失敗したときと同じく停止処理をしてからエラーを返す。
+func serve(ctx context.Context, srv *http.Server, h *ws.Hub, produce func(ctx context.Context) error) error {
 	producerCtx, stopProducer := context.WithCancel(ctx)
 
-	producerDone := make(chan struct{})
+	producerDone := make(chan error, 1)
 	go func() {
-		defer close(producerDone)
-		produce(producerCtx)
+		producerDone <- produce(producerCtx)
 	}()
 
 	serverErr := make(chan error, 1)
@@ -130,13 +130,27 @@ func serve(ctx context.Context, srv *http.Server, h *ws.Hub, produce func(ctx co
 	}()
 	log.Printf("server starting %s", srv.Addr)
 
-	var listenErr error
-	select {
-	case <-ctx.Done():
-	case listenErr = <-serverErr:
+	var listenErr, producerErr error
+	producerStopped := false
+wait:
+	for {
+		select {
+		case <-ctx.Done():
+			break wait
+		case listenErr = <-serverErr:
+			break wait
+		case producerErr = <-producerDone:
+			producerStopped = true
+			if producerErr != nil {
+				break wait
+			}
+			// エラーなしで先に戻ったときは、配信がないまま HTTP サーバーだけ動かし続ける
+		}
 	}
 	stopProducer()
-	<-producerDone
+	if !producerStopped {
+		producerErr = <-producerDone
+	}
 	log.Println("Shutdown Server ...")
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -156,5 +170,5 @@ func serve(ctx context.Context, srv *http.Server, h *ws.Hub, produce func(ctx co
 		listenErr = nil
 	}
 	log.Println("Server exiting")
-	return errors.Join(listenErr, wsErr, httpErr)
+	return errors.Join(producerErr, listenErr, wsErr, httpErr)
 }

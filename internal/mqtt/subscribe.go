@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -21,23 +20,18 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// fatal は起動できない設定のエラーを ERROR で出して終了する。
-// log.Fatal は slog.SetDefault 後は INFO として出るので、LOG_LEVEL が warn 以上だと原因が残らない。
-func fatal(msg string, err error) {
-	slog.Error(msg, "error", err)
-	os.Exit(1)
-}
-
-func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
+// Subscribe は MQTT のテレメトリを購読して Hub へ配信し、ctx がキャンセルされるまで戻らない。
+// 起動できない設定のエラーはプロセスを終了させずに返し、終了するかどうかは呼び出し側に任せる。
+func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) error {
 	clientID, err := newClientID(ctx, conf.MQTT.ClientID)
 	if err != nil {
-		fatal("failed to create mqtt client id", err)
+		return fmt.Errorf("create mqtt client id: %w", err)
 	}
 	log.Printf("mqtt client id: %s", clientID)
 
 	u, err := url.Parse(conf.MQTT.ServerURL)
 	if err != nil {
-		fatal("failed to parse MQTT_SERVER_URL", err)
+		return fmt.Errorf("parse MQTT_SERVER_URL: %w", err)
 	}
 
 	cliCfg := autopaho.ClientConfig{
@@ -137,7 +131,7 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 		// 認証情報は環境変数・共有設定ファイル・ECS タスクロールなどから取得する
 		awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
 		if err != nil {
-			fatal("failed to load aws config", err)
+			return fmt.Errorf("load aws config: %w", err)
 		}
 		cliCfg.AttemptConnection = func(ctx context.Context, cfg autopaho.ClientConfig, u *url.URL) (net.Conn, error) {
 			return dialWebSocket(ctx, awsCfg, u, cfg.ConnectTimeout)
@@ -146,13 +140,13 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 
 	c, err := autopaho.NewConnection(ctx, cliCfg) // starts process; will reconnect until context cancelled
 	if err != nil {
-		panic(err)
+		return fmt.Errorf("start mqtt connection: %w", err)
 	}
 
 	// Wait for the connection to come up
 	// 接続前にシャットダウンが始まった (ctx がキャンセルされた) ときは、そのまま終了処理へ進む
 	if err = c.AwaitConnection(ctx); err != nil && ctx.Err() == nil {
-		panic(err)
+		return fmt.Errorf("await mqtt connection: %w", err)
 	}
 
 	<-ctx.Done() // シグナルを受けるまで待機
@@ -162,9 +156,10 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 	// Disconnect は接続管理処理の終了 (c.Done()) まで待つ
 	if err := c.Disconnect(shutdownCtx); err != nil {
 		slog.Warn("mqtt disconnect failed", "error", err)
-		return
+		return nil
 	}
 	log.Println("mqtt connection closed")
+	return nil
 }
 
 // toRiderState は Funnel を経由したテレメトリデータを WebSocket で配信する RiderState に変換する。

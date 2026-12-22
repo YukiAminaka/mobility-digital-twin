@@ -121,6 +121,8 @@ RiderID の状態を破棄して新しい RiderID を追加する。
 
 `server.Run(ctx context.Context, conf *config.Config)` は SIGINT・SIGTERM または引数の Context の取り消しで終了する。
 HTTP サーバーの起動失敗時も、MQTT の購読を停止してエラーを返す。
+MQTT の購読を始められなかったとき（`MQTT_SERVER_URL` の誤りなど）も、`mqtt.Subscribe` はプロセスを終了させずにエラーを返し、
+`server.Run` は以下の手順で停止してからそのエラーを返す。`cmd/websocket-server` はそれを ERROR で出して終了コード 1 で終わる。
 
 1. MQTT の購読を停止し、ブローカから切断するのを待つ。
 2. Hub を停止状態にし、新規登録を拒否する。`/ws` は停止中に HTTP 503 を返す。
