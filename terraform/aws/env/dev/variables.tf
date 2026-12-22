@@ -45,6 +45,12 @@ variable "websocket_image_tag" {
   type        = string
 }
 
+variable "websocket_log_level" {
+  description = "Minimum log level of the WebSocket application. Set debug while measuring latency"
+  type        = string
+  default     = "info"
+}
+
 variable "soracom_funnel_iot_external_id" {
   description = "External ID to register in SORACOM credential store"
   type        = string

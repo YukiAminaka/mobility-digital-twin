@@ -41,6 +41,10 @@ resource "aws_ecs_task_definition" "websocket" {
       {
         name  = "MQTT_TOPIC"
         value = var.mqtt_topic
+      },
+      {
+        name  = "LOG_LEVEL"
+        value = var.log_level
       }
     ]
     portMappings = [{

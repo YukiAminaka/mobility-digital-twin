@@ -2,7 +2,9 @@ package mqtt
 
 import (
 	"context"
+	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/url"
 	"strings"
@@ -18,16 +20,18 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
+// Subscribe は MQTT のテレメトリを購読して Hub へ配信し、ctx がキャンセルされるまで戻らない。
+// 起動できない設定のエラーはプロセスを終了させずに返し、終了するかどうかは呼び出し側に任せる。
+func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) error {
 	clientID, err := newClientID(ctx, conf.MQTT.ClientID)
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("create mqtt client id: %w", err)
 	}
 	log.Printf("mqtt client id: %s", clientID)
 
 	u, err := url.Parse(conf.MQTT.ServerURL)
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("parse MQTT_SERVER_URL: %w", err)
 	}
 
 	cliCfg := autopaho.ClientConfig{
@@ -50,18 +54,19 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 				},
 			})
 			// 接続が保たれたまま購読だけ失敗するのは主に権限やトピックの設定ミスで、再試行しても直らない可能性が高く、ログに残すだけにする
+			// 配信が止まり /healthz からは分からないので、LOG_LEVEL を上げても残るよう ERROR にする
 			if err != nil {
 				if suback != nil {
-					log.Printf("subscribe error: %v (reason codes: %#x)", err, suback.Reasons)
+					slog.Error("mqtt subscribe failed", "topic", conf.MQTT.Topic, "error", err, "reason_codes", fmt.Sprintf("%#x", suback.Reasons))
 				} else {
-					log.Printf("subscribe error: %v", err)
+					slog.Error("mqtt subscribe failed", "topic", conf.MQTT.Topic, "error", err)
 				}
 				return
 			}
 			log.Printf("subscribed to %s", conf.MQTT.Topic)
 		},
 		OnConnectError: func(err error) {
-			log.Printf("error whilst attempting connection: %v", err)
+			slog.Warn("mqtt connection attempt failed", "error", err)
 		},
 
 		// 内部の paho クライアントの設定
@@ -71,13 +76,36 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 			// You can write the function(s) yourself or use the supplied Router
 			OnPublishReceived: []func(paho.PublishReceived) (bool, error){
 				func(pr paho.PublishReceived) (bool, error) {
+					receivedAt := time.Now() // t2
+					riderID := pr.Packet.Topic[strings.LastIndex(pr.Packet.Topic, "/")+1:]
+
 					var t telemetryv1.Telemetry
 					if err := proto.Unmarshal(pr.Packet.Payload, &t); err != nil {
 						// 壊れたメッセージは捨てて、後続のメッセージの受信を続ける
-						log.Printf("failed to decode telemetry on topic %s: %v", pr.Packet.Topic, err)
+						slog.Warn("failed to decode telemetry", "topic", pr.Packet.Topic, "error", err)
+						// sequence が読めないので、欠損の原因として件数を数えられるよう別のイベントにする
+						slog.Debug("measurement",
+							"event", "mqtt_decode_failed",
+							"rider_id", riderID,
+							"timestamp_ms", receivedAt.UnixMilli(),
+							"payload_bytes", len(pr.Packet.Payload),
+							"error", err.Error(),
+						)
 						return true, nil
 					}
-					state, ok := toRiderState(pr.Packet.Topic, &t, time.Now())
+
+					slog.Debug("measurement",
+						"event", "mqtt_received",
+						"rider_id", riderID,
+						"sequence", t.Sequence,
+						"timestamp_ms", receivedAt.UnixMilli(),
+						"measured_at_ms", t.TimestampMs, // 元のセンサ計測時刻t0
+						// デバイスの時刻が未確定だと timestamp_ms は 0。配信時は受信時刻で代用するが、t0 としては使えない
+						"timestamp_valid", t.TimestampMs != 0,
+						"fix_ok", t.FixOk,
+					)
+
+					state, ok := toRiderState(pr.Packet.Topic, &t, receivedAt)
 					if !ok {
 						return true, nil
 					}
@@ -85,13 +113,13 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 					return true, nil
 				}},
 			OnClientError: func(err error) {
-				log.Printf("client error: %v", err)
+				slog.Warn("mqtt client error", "error", err)
 			},
 			OnServerDisconnect: func(d *paho.Disconnect) {
 				if d.Properties != nil {
-					log.Printf("server requested disconnect: %s\n", d.Properties.ReasonString)
+					slog.Warn("mqtt server requested disconnect", "reason", d.Properties.ReasonString, "reason_code", d.ReasonCode)
 				} else {
-					log.Printf("server requested disconnect; reason code: %d\n", d.ReasonCode)
+					slog.Warn("mqtt server requested disconnect", "reason_code", d.ReasonCode)
 				}
 			},
 		},
@@ -103,7 +131,7 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 		// 認証情報は環境変数・共有設定ファイル・ECS タスクロールなどから取得する
 		awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
 		if err != nil {
-			log.Fatal(err)
+			return fmt.Errorf("load aws config: %w", err)
 		}
 		cliCfg.AttemptConnection = func(ctx context.Context, cfg autopaho.ClientConfig, u *url.URL) (net.Conn, error) {
 			return dialWebSocket(ctx, awsCfg, u, cfg.ConnectTimeout)
@@ -112,13 +140,13 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 
 	c, err := autopaho.NewConnection(ctx, cliCfg) // starts process; will reconnect until context cancelled
 	if err != nil {
-		panic(err)
+		return fmt.Errorf("start mqtt connection: %w", err)
 	}
 
 	// Wait for the connection to come up
 	// 接続前にシャットダウンが始まった (ctx がキャンセルされた) ときは、そのまま終了処理へ進む
 	if err = c.AwaitConnection(ctx); err != nil && ctx.Err() == nil {
-		panic(err)
+		return fmt.Errorf("await mqtt connection: %w", err)
 	}
 
 	<-ctx.Done() // シグナルを受けるまで待機
@@ -127,10 +155,11 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 	defer cancel()
 	// Disconnect は接続管理処理の終了 (c.Done()) まで待つ
 	if err := c.Disconnect(shutdownCtx); err != nil {
-		log.Printf("mqtt disconnect: %v", err)
-		return
+		slog.Warn("mqtt disconnect failed", "error", err)
+		return nil
 	}
 	log.Println("mqtt connection closed")
+	return nil
 }
 
 // toRiderState は Funnel を経由したテレメトリデータを WebSocket で配信する RiderState に変換する。
@@ -158,5 +187,6 @@ func toRiderState(topic string, t *telemetryv1.Telemetry, received time.Time) (*
 		Speed:     float64(t.Speed) * 3.6, // m/s -> km/h
 		Heading:   float64(t.Heading),
 		FixOk:     t.FixOk,
+		Sequence:  &t.Sequence,
 	}, true
 }

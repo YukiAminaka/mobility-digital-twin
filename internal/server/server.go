@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log"
+	"log/slog"
 	"net/http"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -52,6 +54,38 @@ func handleWebSocket(h *ws.Hub) gin.HandlerFunc {
 	}
 }
 
+// requestLogger はリクエストごとに 1 行を slog の既定のロガーへ出す。
+// 4xx は WARN、5xx は ERROR、それ以外は INFO にする。
+// /ws は WebSocket の接続が切れるまでリクエストが終わらないので、切断時に出し、latency は接続していた時間になる。
+func requestLogger(skipPaths ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+		if slices.Contains(skipPaths, path) {
+			c.Next()
+			return
+		}
+
+		start := time.Now()
+		c.Next()
+
+		status := c.Writer.Status()
+		level := slog.LevelInfo
+		switch {
+		case status >= http.StatusInternalServerError:
+			level = slog.LevelError
+		case status >= http.StatusBadRequest:
+			level = slog.LevelWarn
+		}
+		slog.LogAttrs(c.Request.Context(), level, "request",
+			slog.String("method", c.Request.Method),
+			slog.String("path", path),
+			slog.Int("status", status),
+			slog.Duration("latency", time.Since(start)),
+			slog.String("client_ip", c.ClientIP()),
+		)
+	}
+}
+
 func Run(ctx context.Context, conf *config.Config) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -60,10 +94,7 @@ func Run(ctx context.Context, conf *config.Config) error {
 
 	router := gin.New()
 
-	// ログ出力の設定。/healthz へのアクセスはログに出力しないようにする。
-	loggerConfig := gin.LoggerConfig{SkipPaths: []string{"/healthz"}}
-
-	router.Use(gin.LoggerWithConfig(loggerConfig))
+	router.Use(requestLogger("/healthz")) // /healthz へのアクセスはログに出力しない
 	router.Use(gin.Recovery())
 
 	router.GET("/ws", handleWebSocket(h))
@@ -77,20 +108,20 @@ func Run(ctx context.Context, conf *config.Config) error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	return serve(ctx, srv, h, func(ctx context.Context) {
-		mqtt.Subscribe(ctx, conf, h)
+	return serve(ctx, srv, h, func(ctx context.Context) error {
+		return mqtt.Subscribe(ctx, conf, h)
 	})
 }
 
 // serve は produce を別ゴルーチンで動かしながら HTTP サーバーを起動する。
 // produce は ctx がキャンセルされるまで Hub へ状態を配信し続け、キャンセルされたら戻る。
-func serve(ctx context.Context, srv *http.Server, h *ws.Hub, produce func(ctx context.Context)) error {
+// produce が先に戻ったときは、配信が止まったサーバーを動かし続けないよう、HTTP サーバーの起動に失敗したときと同じく停止処理をしてから produce のエラーを返す。
+func serve(ctx context.Context, srv *http.Server, h *ws.Hub, produce func(ctx context.Context) error) error {
 	producerCtx, stopProducer := context.WithCancel(ctx)
 
-	producerDone := make(chan struct{})
+	producerDone := make(chan error, 1)
 	go func() {
-		defer close(producerDone)
-		produce(producerCtx)
+		producerDone <- produce(producerCtx)
 	}()
 
 	serverErr := make(chan error, 1)
@@ -99,13 +130,18 @@ func serve(ctx context.Context, srv *http.Server, h *ws.Hub, produce func(ctx co
 	}()
 	log.Printf("server starting %s", srv.Addr)
 
-	var listenErr error
+	var listenErr, producerErr error
+	producerStopped := false
 	select {
 	case <-ctx.Done():
 	case listenErr = <-serverErr:
+	case producerErr = <-producerDone:
+		producerStopped = true
 	}
 	stopProducer()
-	<-producerDone
+	if !producerStopped {
+		producerErr = <-producerDone
+	}
 	log.Println("Shutdown Server ...")
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -125,5 +161,5 @@ func serve(ctx context.Context, srv *http.Server, h *ws.Hub, produce func(ctx co
 		listenErr = nil
 	}
 	log.Println("Server exiting")
-	return errors.Join(listenErr, wsErr, httpErr)
+	return errors.Join(producerErr, listenErr, wsErr, httpErr)
 }

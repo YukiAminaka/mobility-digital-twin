@@ -40,11 +40,45 @@ AWS IoT Core / Mosquitto
 | `speed` | `double` | 速度（km/h） | `speed`（m/s）× 3.6 |
 | `heading` | `double` | 進行方向（度） | `heading` |
 | `fix_ok` | `bool` | 位置・速度が現在の有効な測位かどうか。false のとき緯度経度は最後に測位できた位置 | `fix_ok` |
+| `sequence` | `optional uint32` | デバイスが送信ごとに振る通し番号。遅延計測でサーバーと Unity のログを突き合わせるのに使う。デバイスの `Telemetry.sequence` は optional ではないので、今は常に値が入る（送られなかった場合と 0 は区別できない） | `sequence` |
 
 `fix_ok` が false で `lat_e7` / `lon_e7` がともに 0（一度も測位できていない）のレコードは、配信する位置がないので配信しない。
 デコードできないメッセージはログに出して捨てる。
 緯度経度から Unity 座標への変換は Unity 側（PLATEAU SDK）で行う。
 `Broadcast` した `*mdtv1.RiderState` は全接続で共有するため、渡した後に変更しない。
+
+## ログ
+
+`cmd/websocket-server` は起動時に slog の JSON ハンドラーを既定のロガーにし、標準出力へ1行1件の JSON でログを出す。
+`log.Printf` などの既存のログも INFO として同じ形式で出る。
+`LOG_LEVEL` を `warn` 以上にしても障害の原因が残るよう、MQTT の購読失敗・起動できない設定のエラー・サーバーの異常終了は ERROR、
+MQTT の接続・切断・デコードの失敗は WARN で出す。
+HTTP のアクセスログ（`/healthz` を除く）も slog で出し、4xx は WARN、5xx は ERROR にする。
+`/ws` は WebSocket の接続が切れたときに出るので、`latency` は接続していた時間になる。
+
+出力する最低レベルは環境変数 `LOG_LEVEL`（`debug` / `info` / `warn` / `error`、既定は `info`）で決める。
+ECS では Terraform の `websocket_log_level`（dev 環境の変数、既定は `info`）で設定する。
+ECS サービスはタスク定義の変更を無視する（`ignore_changes = [task_definition]`）ので、apply では新しいリビジョンが作られるだけで、動いているタスクは変わらない。
+apply のあとで Deploy ワークフローを手動実行（`workflow_dispatch`）すると、最新のリビジョンでタスクが入れ替わる。
+計測が終わったら `info` に戻して同じ手順を行い、タスクが入れ替わったことを確かめる（`debug` のままだと IMSI と時刻が CloudWatch Logs に出続ける）。
+
+### 遅延計測のログ
+
+`LOG_LEVEL=debug` のときだけ、`msg` が `measurement` のログを出す。
+`timestamp_ms` はそのイベントが起きた時刻（Unix ミリ秒）で、どの時刻かは `event` で区別する。
+実験後に `rider_id` と `sequence` で突き合わせ、区間ごとの遅延を求める。
+
+| `event` | 出す場所 | `timestamp_ms` | ほかの項目 |
+|---|---|---|---|
+| `mqtt_received` | MQTT のメッセージを受け取ってデコードできたとき（配信しないレコードも含む） | t₂: 受信直後（デコード前） | `sequence`、`measured_at_ms`（t₀: デバイスの `timestamp_ms`）、`timestamp_valid`（`measured_at_ms` が 0 でないか）、`fix_ok` |
+| `mqtt_decode_failed` | デコードに失敗したとき | 受信直後 | `payload_bytes`、`error`。`sequence` は読めないので出さない |
+| `ws_write_start` | WebSocket への書き込みが終わったとき（成功・失敗とも） | t₃: 書き込みを始める直前 | `sequence`、`result`（`ok` / `error`）、失敗時は `error` |
+
+`timestamp_valid` が false のレコードは、`measured_at_ms` を t₀ として使わない（配信時は受信時刻で代用しているが、計測時刻ではない）。
+同じ自転車の未送信の状態は新しい状態で置き換えられるので、`mqtt_received` はあるが `ws_write_start` がないレコードがある。
+接続ごとに `ws_write_start` が出るので、計測中に接続する Unity は1台にする。
+デバイス（device-sim を含む）の `sequence` は起動するたびに 0 から振り直され、`rider_id`（IMSI）は変わらない。
+デバイスが再起動したら計測を分け、別の起動のログと突き合わせないようにする。
 
 ## Hub の接続管理
 
@@ -87,6 +121,8 @@ RiderID の状態を破棄して新しい RiderID を追加する。
 
 `server.Run(ctx context.Context, conf *config.Config)` は SIGINT・SIGTERM または引数の Context の取り消しで終了する。
 HTTP サーバーの起動失敗時も、MQTT の購読を停止してエラーを返す。
+MQTT の購読を始められなかったとき（`MQTT_SERVER_URL` の誤りなど）も、`mqtt.Subscribe` はプロセスを終了させずにエラーを返し、
+`server.Run` は以下の手順で停止してからそのエラーを返す。`cmd/websocket-server` はそれを ERROR で出して終了コード 1 で終わる。
 
 1. MQTT の購読を停止し、ブローカから切断するのを待つ。
 2. Hub を停止状態にし、新規登録を拒否する。`/ws` は停止中に HTTP 503 を返す。

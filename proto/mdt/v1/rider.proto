@@ -13,4 +13,5 @@ message RiderState {
   // 位置・速度が現在の有効な測位かどうか。デバイスの fix_ok をそのまま渡す。
   // false のとき latitude / longitude は最後に測位できた位置で、speed は 0。
   bool fix_ok = 7;
+  optional uint32 sequence = 8;
 }

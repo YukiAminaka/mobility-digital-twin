@@ -2,6 +2,7 @@ package ws
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -131,9 +132,23 @@ func (c *Client) WriteLoop(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			sentAt := time.Now() // t3
 			writeCtx, writeCancel := context.WithTimeout(ctx, c.writeTimeout)
 			err = c.conn.Write(writeCtx, websocket.MessageBinary, b)
 			writeCancel()
+			// 時刻は書き込みを始める前に取り、ログは結果が分かってから出す。失敗したときも result で区別して残す
+			attrs := []any{
+				"event", "ws_write_start",
+				"rider_id", state.GetRiderId(),
+				"sequence", state.GetSequence(),
+				"timestamp_ms", sentAt.UnixMilli(),
+			}
+			if err != nil {
+				attrs = append(attrs, "result", "error", "error", err.Error())
+			} else {
+				attrs = append(attrs, "result", "ok")
+			}
+			slog.Debug("measurement", attrs...)
 			if err != nil {
 				return err
 			}
