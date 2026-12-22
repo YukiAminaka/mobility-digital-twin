@@ -40,7 +40,7 @@ AWS IoT Core / Mosquitto
 | `speed` | `double` | 速度（km/h） | `speed`（m/s）× 3.6 |
 | `heading` | `double` | 進行方向（度） | `heading` |
 | `fix_ok` | `bool` | 位置・速度が現在の有効な測位かどうか。false のとき緯度経度は最後に測位できた位置 | `fix_ok` |
-| `sequence` | `optional uint32` | デバイスが送信ごとに振る通し番号。遅延計測でサーバーと Unity のログを突き合わせるのに使う。0 も有効な値なので、未設定と区別できるよう optional にしている | `sequence` |
+| `sequence` | `optional uint32` | デバイスが送信ごとに振る通し番号。遅延計測でサーバーと Unity のログを突き合わせるのに使う。デバイスの `Telemetry.sequence` は optional ではないので、今は常に値が入る（送られなかった場合と 0 は区別できない） | `sequence` |
 
 `fix_ok` が false で `lat_e7` / `lon_e7` がともに 0（一度も測位できていない）のレコードは、配信する位置がないので配信しない。
 デコードできないメッセージはログに出して捨てる。
@@ -51,11 +51,16 @@ AWS IoT Core / Mosquitto
 
 `cmd/websocket-server` は起動時に slog の JSON ハンドラーを既定のロガーにし、標準出力へ1行1件の JSON でログを出す。
 `log.Printf` などの既存のログも INFO として同じ形式で出る。
+`LOG_LEVEL` を `warn` 以上にしても障害の原因が残るよう、MQTT の購読失敗・起動できない設定のエラー・サーバーの異常終了は ERROR、
+MQTT の接続・切断・デコードの失敗は WARN で出す。
 HTTP のアクセスログ（`/healthz` を除く）も slog で出し、4xx は WARN、5xx は ERROR にする。
 `/ws` は WebSocket の接続が切れたときに出るので、`latency` は接続していた時間になる。
 
 出力する最低レベルは環境変数 `LOG_LEVEL`（`debug` / `info` / `warn` / `error`、既定は `info`）で決める。
 ECS では Terraform の `websocket_log_level`（dev 環境の変数、既定は `info`）で設定する。
+ECS サービスはタスク定義の変更を無視する（`ignore_changes = [task_definition]`）ので、apply では新しいリビジョンが作られるだけで、動いているタスクは変わらない。
+apply のあとで Deploy ワークフローを手動実行（`workflow_dispatch`）すると、最新のリビジョンでタスクが入れ替わる。
+計測が終わったら `info` に戻して同じ手順を行い、タスクが入れ替わったことを確かめる（`debug` のままだと IMSI と時刻が CloudWatch Logs に出続ける）。
 
 ### 遅延計測のログ
 
@@ -72,6 +77,8 @@ ECS では Terraform の `websocket_log_level`（dev 環境の変数、既定は
 `timestamp_valid` が false のレコードは、`measured_at_ms` を t₀ として使わない（配信時は受信時刻で代用しているが、計測時刻ではない）。
 同じ自転車の未送信の状態は新しい状態で置き換えられるので、`mqtt_received` はあるが `ws_write_start` がないレコードがある。
 接続ごとに `ws_write_start` が出るので、計測中に接続する Unity は1台にする。
+デバイス（device-sim を含む）の `sequence` は起動するたびに 0 から振り直され、`rider_id`（IMSI）は変わらない。
+デバイスが再起動したら計測を分け、別の起動のログと突き合わせないようにする。
 
 ## Hub の接続管理
 
