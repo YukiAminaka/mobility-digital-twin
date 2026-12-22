@@ -59,3 +59,14 @@ variable "mqtt_topic" {
   description = "MQTT topic filter the application subscribes to"
   type        = string
 }
+
+variable "log_level" {
+  description = "Minimum log level of the application (debug outputs the latency measurement logs)"
+  type        = string
+  default     = "info"
+
+  validation {
+    condition     = contains(["debug", "info", "warn", "error"], lower(var.log_level))
+    error_message = "log_level must be one of debug, info, warn, error."
+  }
+}

@@ -96,6 +96,9 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 						"sequence", t.Sequence,
 						"timestamp_ms", receivedAt.UnixMilli(),
 						"measured_at_ms", t.TimestampMs, // 元のセンサ計測時刻t0
+						// デバイスの時刻が未確定だと timestamp_ms は 0。配信時は受信時刻で代用するが、t0 としては使えない
+						"timestamp_valid", t.TimestampMs != 0,
+						"fix_ok", t.FixOk,
 					)
 
 					state, ok := toRiderState(pr.Packet.Topic, &t, receivedAt)

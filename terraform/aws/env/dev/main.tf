@@ -87,6 +87,7 @@ module "ecs" {
   mqtt_endpoint            = module.iot.data_endpoint
   mqtt_client_id           = module.iot.subscriber_client_id_prefix
   mqtt_topic               = module.iot.subscribe_topic_filter
+  log_level                = var.websocket_log_level
 
   depends_on = [module.alb]
 }
