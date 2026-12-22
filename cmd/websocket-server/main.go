@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"log"
 	"log/slog"
 	"os"
 
@@ -22,6 +21,8 @@ func main() {
 	slog.SetDefault(logger)
 
 	if err := server.Run(ctx, conf); err != nil {
-		log.Fatal(err)
+		// log.Fatal は slog.SetDefault 後は INFO として出るので、LOG_LEVEL が warn 以上だと終了原因が残らない
+		slog.Error("server exited", "error", err)
+		os.Exit(1)
 	}
 }
