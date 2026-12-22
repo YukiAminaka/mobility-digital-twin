@@ -2,6 +2,7 @@ package ws
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -131,12 +132,20 @@ func (c *Client) WriteLoop(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			sentAt := time.Now() // t3
 			writeCtx, writeCancel := context.WithTimeout(ctx, c.writeTimeout)
 			err = c.conn.Write(writeCtx, websocket.MessageBinary, b)
 			writeCancel()
 			if err != nil {
 				return err
 			}
+			// 送れなかったものを t3 として記録しないよう、書き込みに成功してから出す
+			slog.Debug("measurement",
+				"event", "ws_write_start",
+				"rider_id", state.GetRiderId(),
+				"sequence", state.GetSequence(),
+				"timestamp_ms", sentAt.UnixMilli(),
+			)
 		// pingフレームを送信してクライアントの死活監視を行う。pingTimeoutを超えてもpongが返ってこなければ切断する。
 		case <-ticker.C:
 			pingCtx, pingCancel := context.WithTimeout(ctx, c.pingTimeout)

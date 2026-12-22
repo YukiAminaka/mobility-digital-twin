@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log"
+	"log/slog"
 	"net/http"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -52,6 +54,38 @@ func handleWebSocket(h *ws.Hub) gin.HandlerFunc {
 	}
 }
 
+// requestLogger はリクエストごとに 1 行を slog の既定のロガーへ出す。
+// 4xx は WARN、5xx は ERROR、それ以外は INFO にする。
+// /ws は WebSocket の接続が切れるまでリクエストが終わらないので、切断時に出し、latency は接続していた時間になる。
+func requestLogger(skipPaths ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+		if slices.Contains(skipPaths, path) {
+			c.Next()
+			return
+		}
+
+		start := time.Now()
+		c.Next()
+
+		status := c.Writer.Status()
+		level := slog.LevelInfo
+		switch {
+		case status >= http.StatusInternalServerError:
+			level = slog.LevelError
+		case status >= http.StatusBadRequest:
+			level = slog.LevelWarn
+		}
+		slog.LogAttrs(c.Request.Context(), level, "request",
+			slog.String("method", c.Request.Method),
+			slog.String("path", path),
+			slog.Int("status", status),
+			slog.Duration("latency", time.Since(start)),
+			slog.String("client_ip", c.ClientIP()),
+		)
+	}
+}
+
 func Run(ctx context.Context, conf *config.Config) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -60,10 +94,7 @@ func Run(ctx context.Context, conf *config.Config) error {
 
 	router := gin.New()
 
-	// ログ出力の設定。/healthz へのアクセスはログに出力しないようにする。
-	loggerConfig := gin.LoggerConfig{SkipPaths: []string{"/healthz"}}
-
-	router.Use(gin.LoggerWithConfig(loggerConfig))
+	router.Use(requestLogger("/healthz")) // /healthz へのアクセスはログに出力しない
 	router.Use(gin.Recovery())
 
 	router.GET("/ws", handleWebSocket(h))

@@ -1,13 +1,15 @@
 package config
 
 import (
+	"log/slog"
 	"sync"
 
 	"github.com/caarlos0/env/v11"
 )
 
 type Config struct {
-	MQTT MQTTConfig
+	LogLevel slog.Level `env:"LOG_LEVEL" envDefault:"info"`
+	MQTT     MQTTConfig
 }
 
 type MQTTConfig struct {

@@ -3,6 +3,7 @@ package mqtt
 import (
 	"context"
 	"log"
+	"log/slog"
 	"net"
 	"net/url"
 	"strings"
@@ -71,13 +72,24 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) {
 			// You can write the function(s) yourself or use the supplied Router
 			OnPublishReceived: []func(paho.PublishReceived) (bool, error){
 				func(pr paho.PublishReceived) (bool, error) {
+					receivedAt := time.Now() // t2
+
 					var t telemetryv1.Telemetry
 					if err := proto.Unmarshal(pr.Packet.Payload, &t); err != nil {
 						// 壊れたメッセージは捨てて、後続のメッセージの受信を続ける
 						log.Printf("failed to decode telemetry on topic %s: %v", pr.Packet.Topic, err)
 						return true, nil
 					}
-					state, ok := toRiderState(pr.Packet.Topic, &t, time.Now())
+
+					slog.Debug("measurement",
+						"event", "mqtt_received",
+						"rider_id", pr.Packet.Topic[strings.LastIndex(pr.Packet.Topic, "/")+1:],
+						"sequence", t.Sequence,
+						"timestamp_ms", receivedAt.UnixMilli(),
+						"measured_at_ms", t.TimestampMs, // 元のセンサ計測時刻t0
+					)
+
+					state, ok := toRiderState(pr.Packet.Topic, &t, receivedAt)
 					if !ok {
 						return true, nil
 					}
@@ -158,5 +170,6 @@ func toRiderState(topic string, t *telemetryv1.Telemetry, received time.Time) (*
 		Speed:     float64(t.Speed) * 3.6, // m/s -> km/h
 		Heading:   float64(t.Heading),
 		FixOk:     t.FixOk,
+		Sequence:  &t.Sequence,
 	}, true
 }

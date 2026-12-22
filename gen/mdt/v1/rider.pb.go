@@ -32,7 +32,8 @@ type RiderState struct {
 	Heading   float64                `protobuf:"fixed64,6,opt,name=heading,proto3" json:"heading,omitempty"` // degrees
 	// 位置・速度が現在の有効な測位かどうか。デバイスの fix_ok をそのまま渡す。
 	// false のとき latitude / longitude は最後に測位できた位置で、speed は 0。
-	FixOk         bool `protobuf:"varint,7,opt,name=fix_ok,json=fixOk,proto3" json:"fix_ok,omitempty"`
+	FixOk         bool    `protobuf:"varint,7,opt,name=fix_ok,json=fixOk,proto3" json:"fix_ok,omitempty"`
+	Sequence      *uint32 `protobuf:"varint,8,opt,name=sequence,proto3,oneof" json:"sequence,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -116,11 +117,18 @@ func (x *RiderState) GetFixOk() bool {
 	return false
 }
 
+func (x *RiderState) GetSequence() uint32 {
+	if x != nil && x.Sequence != nil {
+		return *x.Sequence
+	}
+	return 0
+}
+
 var File_mdt_v1_rider_proto protoreflect.FileDescriptor
 
 const file_mdt_v1_rider_proto_rawDesc = "" +
 	"\n" +
-	"\x12mdt/v1/rider.proto\x12\x06mdt.v1\"\xc6\x01\n" +
+	"\x12mdt/v1/rider.proto\x12\x06mdt.v1\"\xf4\x01\n" +
 	"\n" +
 	"RiderState\x12\x19\n" +
 	"\brider_id\x18\x01 \x01(\tR\ariderId\x12\x1c\n" +
@@ -129,7 +137,9 @@ const file_mdt_v1_rider_proto_rawDesc = "" +
 	"\tlongitude\x18\x04 \x01(\x01R\tlongitude\x12\x14\n" +
 	"\x05speed\x18\x05 \x01(\x01R\x05speed\x12\x18\n" +
 	"\aheading\x18\x06 \x01(\x01R\aheading\x12\x15\n" +
-	"\x06fix_ok\x18\a \x01(\bR\x05fixOkB\x90\x01\n" +
+	"\x06fix_ok\x18\a \x01(\bR\x05fixOk\x12\x1f\n" +
+	"\bsequence\x18\b \x01(\rH\x00R\bsequence\x88\x01\x01B\v\n" +
+	"\t_sequenceB\x90\x01\n" +
 	"\n" +
 	"com.mdt.v1B\n" +
 	"RiderProtoP\x01Z=github.com/YukiAminaka/mobility-digital-twin/gen/mdt/v1;mdtv1\xa2\x02\x03MXX\xaa\x02\x06Mdt.V1\xca\x02\x06Mdt\\V1\xe2\x02\x12Mdt\\V1\\GPBMetadata\xea\x02\aMdt::V1b\x06proto3"
@@ -163,6 +173,7 @@ func file_mdt_v1_rider_proto_init() {
 	if File_mdt_v1_rider_proto != nil {
 		return
 	}
+	file_mdt_v1_rider_proto_msgTypes[0].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
