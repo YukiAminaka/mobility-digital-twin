@@ -115,7 +115,7 @@ func Run(ctx context.Context, conf *config.Config) error {
 
 // serve は produce を別ゴルーチンで動かしながら HTTP サーバーを起動する。
 // produce は ctx がキャンセルされるまで Hub へ状態を配信し続け、キャンセルされたら戻る。
-// produce がエラーで戻ったときは、HTTP サーバーの起動に失敗したときと同じく停止処理をしてからエラーを返す。
+// produce が先に戻ったときは、配信が止まったサーバーを動かし続けないよう、HTTP サーバーの起動に失敗したときと同じく停止処理をしてから produce のエラーを返す。
 func serve(ctx context.Context, srv *http.Server, h *ws.Hub, produce func(ctx context.Context) error) error {
 	producerCtx, stopProducer := context.WithCancel(ctx)
 
@@ -132,20 +132,11 @@ func serve(ctx context.Context, srv *http.Server, h *ws.Hub, produce func(ctx co
 
 	var listenErr, producerErr error
 	producerStopped := false
-wait:
-	for {
-		select {
-		case <-ctx.Done():
-			break wait
-		case listenErr = <-serverErr:
-			break wait
-		case producerErr = <-producerDone:
-			producerStopped = true
-			if producerErr != nil {
-				break wait
-			}
-			// エラーなしで先に戻ったときは、配信がないまま HTTP サーバーだけ動かし続ける
-		}
+	select {
+	case <-ctx.Done():
+	case listenErr = <-serverErr:
+	case producerErr = <-producerDone:
+		producerStopped = true
 	}
 	stopProducer()
 	if !producerStopped {

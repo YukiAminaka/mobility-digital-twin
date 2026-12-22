@@ -157,7 +157,7 @@ func TestShutdownDeadlineUnblocksUnresponsiveClient(t *testing.T) {
 func TestServeStopsOnContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := serve(ctx, &http.Server{Addr: "127.0.0.1:0"}, ws.NewHub(), func(ctx context.Context) error { return nil }); err != nil {
+	if err := serve(ctx, &http.Server{Addr: "127.0.0.1:0"}, ws.NewHub(), func(ctx context.Context) error { <-ctx.Done(); return nil }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -168,7 +168,7 @@ func TestServeReturnsListenError(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	if err := serve(context.Background(), &http.Server{Addr: listener.Addr().String()}, ws.NewHub(), func(ctx context.Context) error { return nil }); err == nil {
+	if err := serve(context.Background(), &http.Server{Addr: listener.Addr().String()}, ws.NewHub(), func(ctx context.Context) error { <-ctx.Done(); return nil }); err == nil {
 		t.Fatal("expected listen failure")
 	}
 }
