@@ -22,6 +22,8 @@ device container (cmd/device-sim)
   - 転送先URLのトピックの末尾が `#{imsi}`（例: `bicycle/telemetry/#{imsi}`）
   - コンテンツタイプが「バイナリ」で、「ペイロードのみ転送する」と「Send Payload as Binary」がON
   - 遅延計測で Funnel がデータを処理した時刻（t_f）を取る場合は、コンテンツタイプを「バイナリ」のまま「ペイロードのみ転送する」と「Send Payload as Binary」をOFFにする。メタデータ付きのJSONで届き、`websocket-server` はどちらの形式も配信できる（[internal/README.md](../internal/README.md) の「遅延計測のログ」を参照）
+    - この設定は ECS へのデプロイとは関係なく切り替わり、JSON を読めない古いバージョンの `websocket-server` はメッセージを捨てて配信が止まる（`/healthz` では検出できず、捨てたメッセージは再送されない）。OFF にするのは、ECS のすべてのタスクが JSON に対応したバージョンに入れ替わったことを確かめてからにする
+    - JSON に対応する前のバージョンへロールバックするときは、先に「ペイロードのみ転送する」と「Send Payload as Binary」を ON に戻してから行う
 
 ### TUNデバイスの権限を確認する
 
