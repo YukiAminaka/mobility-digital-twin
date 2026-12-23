@@ -21,6 +21,7 @@ device container (cmd/device-sim)
 - バーチャルSIM/Subscriberが所属するグループで、SORACOM FunnelのAWS IoTアダプタが次のとおり設定されていること
   - 転送先URLのトピックの末尾が `#{imsi}`（例: `bicycle/telemetry/#{imsi}`）
   - コンテンツタイプが「バイナリ」で、「ペイロードのみ転送する」と「Send Payload as Binary」がON
+  - 遅延計測で Funnel がデータを処理した時刻（t_f）を取る場合は、コンテンツタイプを「バイナリ」のまま「ペイロードのみ転送する」と「Send Payload as Binary」をOFFにする。メタデータ付きのJSONで届き、`websocket-server` はどちらの形式も配信できる（[internal/README.md](../internal/README.md) の「遅延計測のログ」を参照）
 
 ### TUNデバイスの権限を確認する
 

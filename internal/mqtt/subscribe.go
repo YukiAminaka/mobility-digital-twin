@@ -79,8 +79,13 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) error {
 					receivedAt := time.Now() // t2
 					riderID := pr.Packet.Topic[strings.LastIndex(pr.Packet.Topic, "/")+1:]
 
+					// Funnel の「ペイロードのみ転送する」が OFF なら JSON から protobuf を取り出す (funnelTimestampMs は t_f)
 					var t telemetryv1.Telemetry
-					if err := proto.Unmarshal(pr.Packet.Payload, &t); err != nil {
+					body, funnelTimestampMs, err := unwrapFunnel(pr.Packet.Payload)
+					if err == nil {
+						err = proto.Unmarshal(body, &t)
+					}
+					if err != nil {
 						// 壊れたメッセージは捨てて、後続のメッセージの受信を続ける
 						slog.Warn("failed to decode telemetry", "topic", pr.Packet.Topic, "error", err)
 						// sequence が読めないので、欠損の原因として件数を数えられるよう別のイベントにする
@@ -94,7 +99,7 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) error {
 						return true, nil
 					}
 
-					slog.Debug("measurement",
+					attrs := []any{
 						"event", "mqtt_received",
 						"rider_id", riderID,
 						"sequence", t.Sequence,
@@ -103,7 +108,11 @@ func Subscribe(ctx context.Context, conf *config.Config, h *ws.Hub) error {
 						// デバイスの時刻が未確定だと timestamp_ms は 0。配信時は受信時刻で代用するが、t0 としては使えない
 						"timestamp_valid", t.TimestampMs != 0,
 						"fix_ok", t.FixOk,
-					)
+					}
+					if funnelTimestampMs != 0 {
+						attrs = append(attrs, "funnel_timestamp_ms", funnelTimestampMs)
+					}
+					slog.Debug("measurement", attrs...)
 
 					state, ok := toRiderState(pr.Packet.Topic, &t, receivedAt)
 					if !ok {

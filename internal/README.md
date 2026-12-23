@@ -42,6 +42,11 @@ AWS IoT Core / Mosquitto
 | `fix_ok` | `bool` | 位置・速度が現在の有効な測位かどうか。false のとき緯度経度は最後に測位できた位置 | `fix_ok` |
 | `sequence` | `optional uint32` | デバイスが送信ごとに振る通し番号。遅延計測でサーバーと Unity のログを突き合わせるのに使う。デバイスの `Telemetry.sequence` は optional ではないので、今は常に値が入る（送られなかった場合と 0 は区別できない） | `sequence` |
 
+MQTT のメッセージは、`Telemetry` の protobuf のバイト列そのもの（Funnel の「ペイロードのみ転送する」が ON）と、
+Funnel がメタデータを付けた JSON（同 OFF）のどちらでも受け付ける。先頭が `{` なら JSON とみなし、`payloads`（Base64 の文字列）をデコードして protobuf として読む。
+`Telemetry` の protobuf は先頭が `{`（15番フィールドの group）にならないので、この見分け方で取り違えない。
+JSON の `timestamp`（Funnel がデータを処理した時刻）は遅延計測に使い、ほかのメタデータは使わない。`rider_id` はどちらの場合もトピックの末尾から取る。
+
 `fix_ok` が false で `lat_e7` / `lon_e7` がともに 0（一度も測位できていない）のレコードは、配信する位置がないので配信しない。
 デコードできないメッセージはログに出して捨てる。
 緯度経度から Unity 座標への変換は Unity 側（PLATEAU SDK）で行う。
@@ -70,10 +75,12 @@ apply のあとで Deploy ワークフローを手動実行（`workflow_dispatch
 
 | `event` | 出す場所 | `timestamp_ms` | ほかの項目 |
 |---|---|---|---|
-| `mqtt_received` | MQTT のメッセージを受け取ってデコードできたとき（配信しないレコードも含む） | t₂: 受信直後（デコード前） | `sequence`、`measured_at_ms`（t₀: デバイスの `timestamp_ms`）、`timestamp_valid`（`measured_at_ms` が 0 でないか）、`fix_ok` |
-| `mqtt_decode_failed` | デコードに失敗したとき | 受信直後 | `payload_bytes`、`error`。`sequence` は読めないので出さない |
+| `mqtt_received` | MQTT のメッセージを受け取ってデコードできたとき（配信しないレコードも含む） | t₂: 受信直後（デコード前） | `sequence`、`measured_at_ms`（t₀: デバイスの `timestamp_ms`）、`timestamp_valid`（`measured_at_ms` が 0 でないか）、`fix_ok`、`funnel_timestamp_ms`（t_f: Funnel がデータを処理した時刻。メタデータ付きの JSON で届き、`timestamp` が 0 でないときだけ） |
+| `mqtt_decode_failed` | デコードに失敗したとき（JSON の形が想定と違うときを含む） | 受信直後 | `payload_bytes`、`error`。`sequence` は読めないので出さない |
 | `ws_write_start` | WebSocket への書き込みが終わったとき（成功・失敗とも） | t₃: 書き込みを始める直前 | `sequence`、`result`（`ok` / `error`）、失敗時は `error` |
 
+SORACOM から AWS までの遅延は t₂ − t_f で求める。t_f は Funnel が受け取ってすぐの時刻とみてよく（仮想デバイスでは t₀ との差が 10 ms 前後だった）、
+デバイスから Funnel までの通信を除いて測れる。`funnel_timestamp_ms` を出すには、Funnel の「ペイロードのみ転送する」を OFF にする。
 `timestamp_valid` が false のレコードは、`measured_at_ms` を t₀ として使わない（配信時は受信時刻で代用しているが、計測時刻ではない）。
 同じ自転車の未送信の状態は新しい状態で置き換えられるので、`mqtt_received` はあるが `ws_write_start` がないレコードがある。
 接続ごとに `ws_write_start` が出るので、計測中に接続する Unity は1台にする。
