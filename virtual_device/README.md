@@ -1,12 +1,14 @@
 ## 仮想デバイス
 
-実機（Wio LTE）の代わりに [`cmd/device-sim`](../cmd/device-sim/main.go) を動かし、走行データをSORACOM ArcとSORACOM Funnelを経由してUDPで送信します。
+実機（Wio LTE）の代わりに [`cmd/device-sim`](../cmd/device-sim/main.go) を動かし、走行データをSORACOM Arcを経由して送信します。
+送信方法は環境変数 `TRANSPORT` で選びます。既定はSORACOM FunnelへのUDP（`udp`）で、`mqtt` にするとSORACOM BeamのMQTTエントリポイントへpublishします（[SORACOM BeamでMQTT送信する](#soracom-beamでmqtt送信する)）。
 
 ```text
 device container (cmd/device-sim)
-  └─ UDP protobuf → funnel.soracom.io:23080
+  └─ TRANSPORT=udp:  UDP protobuf → funnel.soracom.io:23080
+  └─ TRANSPORT=mqtt: MQTT 3.1.1 protobuf → beam.soracom.io:1883（トピック: bicycle/telemetry）
        └─ soratun container / SORACOM Arc
-            └─ SORACOM Funnel（AWS IoTアダプタ）
+            └─ SORACOM Funnel（AWS IoTアダプタ） / SORACOM Beam（MQTTエントリポイント、MQTTSで転送）
                  └─ AWS IoT Core: bicycle/telemetry/<IMSI>
 ```
 
@@ -24,6 +26,85 @@ device container (cmd/device-sim)
   - 遅延計測で Funnel がデータを処理した時刻（t_f）を取る場合は、コンテンツタイプを「バイナリ」のまま「ペイロードのみ転送する」と「Send Payload as Binary」をOFFにする。メタデータ付きのJSONで届き、`websocket-server` はどちらの形式も配信できる（[internal/README.md](../internal/README.md) の「遅延計測のログ」を参照）
     - この設定は ECS へのデプロイとは関係なく切り替わり、JSON を読めない古いバージョンの `websocket-server` はメッセージを捨てて配信が止まる（`/healthz` では検出できず、捨てたメッセージは再送されない）。OFF にするのは、ECS のすべてのタスクが JSON に対応したバージョンに入れ替わったことを確かめてからにする
     - JSON に対応する前のバージョンへロールバックするときは、先に「ペイロードのみ転送する」と「Send Payload as Binary」を ON に戻してから行う
+
+### SORACOM BeamでMQTT送信する
+
+`TRANSPORT=mqtt` のとき、`device-sim` は `BEAM_MQTT_URL`（既定 `mqtt://beam.soracom.io:1883`）へMQTT 3.1.1で接続し、`MQTT_TOPIC`（既定 `bicycle/telemetry`）へQoS 0でpublishします。
+ペイロードはUDPのときと同じ `telemetry.v1.Telemetry` のprotobufのバイト列です。デバイスからBeamまではTLSを使わず、BeamからAWS IoT CoreまでをBeamがMQTTSで接続します。
+BeamはMQTT 5に対応していないため、`websocket-server` が使う `paho.golang`（MQTT 5専用）ではなく `paho.mqtt.golang` を使っています。
+
+Beamと切断している間（再接続中を含む）のレコードは送らずに `publish failed: ... not connected to beam` をログに出して捨てます。古い位置情報を再送しても意味がないためです。
+QoS 0なので、`published` のログが出てもAWS IoT Coreまで届いたとは限りません。
+
+#### AWS IoT Coreの準備
+
+BeamはSORACOM FunnelのようにIAMロールを引き受けず、X.509のクライアント証明書でAWS IoT Coreに接続します。
+TerraformのIoTモジュールはFunnel用のIAMロールしか作らないため、証明書とIoTポリシーはAWSコンソールなどで作成します。
+
+1. AWS IoT Coreでモノ（Thing）と証明書を作成し、デバイス証明書・秘密鍵・Amazonルート CA 1を保存する
+2. 証明書にIoTポリシーをアタッチする。トピックは `bicycle/telemetry/*` へのpublishだけを許可する
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "iot:Connect",
+      "Resource": "arn:aws:iot:<region>:<account>:client/device-sim"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "iot:Publish",
+      "Resource": "arn:aws:iot:<region>:<account>:topic/bicycle/telemetry/*"
+    }
+  ]
+}
+```
+
+BeamがAWS IoT Coreへ接続するときのクライアントIDは、SORACOMのドキュメントに記載がありません。上の例はデバイスが送ったクライアントID（`MQTT_CLIENT_ID`）がそのまま使われる前提です。
+接続が拒否される場合は、AWS IoT CoreのログでクライアントIDを確認し、`iot:Connect` のリソースを合わせてください。
+AWS IoT Coreは同じクライアントIDの新しい接続で既存の接続を切断するため、複数の仮想デバイスを同時に動かすときは `MQTT_CLIENT_ID` を変えてください。
+
+#### SIMグループの設定
+
+バーチャルSIM/Subscriberが所属するグループで、SORACOM Beamの「MQTTエントリポイント」を次のとおり設定します（手順は[SORACOM公式のドキュメント](https://users.soracom.io/ja-jp/docs/beam/aws-iot-console/)を参照）。
+
+- 認証情報ストアに、種別「X.509 証明書」で秘密鍵・デバイス証明書・CA証明書（Amazonルート CA 1）の内容を登録する
+- 種別: Standard、プロトコル: MQTTS
+- ホスト名: AWS IoT Coreのデータエンドポイント（Terraformの `module.iot.data_endpoint`。`xxxxxxxx-ats.iot.<region>.amazonaws.com`）、ポート番号: 8883
+- クライアント証明書: ON、認証情報: 上で登録した証明書
+- 「IMSI をトピックの末尾に追加」: ON（`bicycle/telemetry` が `bicycle/telemetry/<IMSI>` として転送され、`websocket-server` がトピックの末尾をIMSIとして読む）
+
+FunnelとBeamの設定は同じグループに併存でき、どちらに届くかは `device-sim` の `TRANSPORT` で決まります。
+`arc.json` の `arcAllowedIPs` は、`beam.soracom.io` の解決先のアドレスもカバーしている必要があります。
+
+#### 起動と確認
+
+`.env` で `TRANSPORT=mqtt` にして起動します。
+
+```bash
+docker compose up --build
+```
+
+正常に送信できると、`device` のログに接続と送信内容が表示されます。
+
+```text
+device-1  | ... mqtt connected to mqtt://beam.soracom.io:1883
+device-1  | ... published seq=1 (45 bytes) sequence:1 timestamp_ms:... lat_e7:357494442 lon_e7:1398062215 ...
+```
+
+`mqtt connecting to ...` が繰り返される場合は、Arcのセッション、`arcAllowedIPs`、グループのBeamの設定を確認してください。
+接続できても `websocket-server` に届かない場合は、AWS IoT Coreの「MQTTテストクライアント」で `bicycle/telemetry/#` を購読し、BeamからAWS IoT Coreまで届いているか確かめてください。
+
+#### 遅延計測との関係
+
+BeamはFunnelのようなメタデータ付きのJSONを送らないため、`websocket-server` の `mqtt_received` に `funnel_timestamp_ms`（t_f）は出ません。
+SORACOMからAWSまでの遅延をt₂ − t_fで分けて測ることはできず、デバイスの時刻を使ったt₂ − t₀（デバイスから `websocket-server` まで）になります。
+
+#### 料金
+
+Beamは、デバイスからBeamへのpublishとBeamから転送先へのpublishをそれぞれ1リクエストとして数えます。高頻度で送る場合はSORACOMの料金を確認してください。
 
 ### TUNデバイスの権限を確認する
 
@@ -126,7 +207,7 @@ docker compose down
 | `heading` | 走行中の区間の方位 [deg] |
 | `speed` | 速度 [m/s] |
 
-設定できる値は [`.env.example`](./.env.example) を参照してください。1秒間隔など高頻度でFunnelを利用する場合は、SORACOMの利用条件と料金も確認してください。
+設定できる値は [`.env.example`](./.env.example) を参照してください。1秒間隔など高頻度でFunnelやBeamを利用する場合は、SORACOMの利用条件と料金も確認してください。
 
 ### ローカルでの確認
 

@@ -14,6 +14,9 @@ AWS IoT Core
 シミュレータ / Unity + PLATEAU
 ```
 
+Funnel（UDP）の代わりに、デバイスから SORACOM Beam の MQTT エントリポイント（`beam.soracom.io:1883`）へ publish し、
+Beam から AWS IoT Core へ転送する経路も試せる。仮想デバイスでの試し方は [virtual_device/README.md](virtual_device/README.md) を参照。
+
 ### それぞれの役割
 
 ```text
