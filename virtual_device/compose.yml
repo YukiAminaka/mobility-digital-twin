@@ -55,10 +55,14 @@ services:
     tmpfs:
       - /tmp:exec
     environment:
-      FUNNEL_ADDR: "${FUNNEL_ADDR:-funnel.soracom.io:23080}"
+      TRANSPORT: "${TRANSPORT:-udp}"
       SEND_INTERVAL: "${SEND_INTERVAL:-5s}"
-      RESPONSE_TIMEOUT: "${RESPONSE_TIMEOUT:-3s}"
       SPEED_METERS_PER_SECOND: "${SPEED_METERS_PER_SECOND:-4.2}"
+      FUNNEL_ADDR: "${FUNNEL_ADDR:-funnel.soracom.io:23080}"
+      RESPONSE_TIMEOUT: "${RESPONSE_TIMEOUT:-3s}"
+      BEAM_MQTT_URL: "${BEAM_MQTT_URL:-mqtt://beam.soracom.io:1883}"
+      MQTT_TOPIC: "${MQTT_TOPIC:-bicycle/telemetry}"
+      MQTT_CLIENT_ID: "${MQTT_CLIENT_ID:-device-sim}"
     init: true
     read_only: true
     cap_drop:

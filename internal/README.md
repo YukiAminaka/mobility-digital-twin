@@ -42,7 +42,7 @@ AWS IoT Core / Mosquitto
 | `fix_ok` | `bool` | 位置・速度が現在の有効な測位かどうか。false のとき緯度経度は最後に測位できた位置 | `fix_ok` |
 | `sequence` | `optional uint32` | デバイスが送信ごとに振る通し番号。遅延計測でサーバーと Unity のログを突き合わせるのに使う。デバイスの `Telemetry.sequence` は optional ではないので、今は常に値が入る（送られなかった場合と 0 は区別できない） | `sequence` |
 
-MQTT のメッセージは、`Telemetry` の protobuf のバイト列そのもの（Funnel の「ペイロードのみ転送する」が ON）と、
+MQTT のメッセージは、`Telemetry` の protobuf のバイト列そのもの（Funnel の「ペイロードのみ転送する」が ON、または SORACOM Beam の MQTT エントリポイントから転送されたもの）と、
 Funnel がメタデータを付けた JSON（同 OFF）のどちらでも受け付ける。先頭が `{` なら JSON とみなし、`payloads`（Base64 の文字列）をデコードして protobuf として読む。
 `Telemetry` の protobuf は先頭が `{`（15番フィールドの group）にならないので、この見分け方で取り違えない。
 JSON の `timestamp`（Funnel がデータを処理した時刻）は遅延計測に使い、ほかのメタデータは使わない。`rider_id` はどちらの場合もトピックの末尾から取る。
