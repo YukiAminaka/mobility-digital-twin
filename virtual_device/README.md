@@ -34,7 +34,7 @@ device container (cmd/device-sim)
 BeamはMQTT 5に対応していないため、`websocket-server` が使う `paho.golang`（MQTT 5専用）ではなく `paho.mqtt.golang` を使っています。
 
 Beamと切断している間（再接続中を含む）のレコードは送らずに `publish failed: ... not connected to beam` をログに出して捨てます。古い位置情報を再送しても意味がないためです。
-QoS 0なので、`published` のログが出てもAWS IoT Coreまで届いたとは限りません。
+QoS 0なので、`published` のログが出てもAWS IoT Coreまで届いたとは限りません。送る直前に切れた場合は、Beamにも届かずに捨てられていることがあります。
 
 #### AWS IoT Coreの準備
 
@@ -94,7 +94,8 @@ device-1  | ... mqtt connected to mqtt://beam.soracom.io:1883
 device-1  | ... published seq=1 (45 bytes) sequence:1 timestamp_ms:... lat_e7:357494442 lon_e7:1398062215 ...
 ```
 
-`mqtt connecting to ...` が繰り返される場合は、Arcのセッション、`arcAllowedIPs`、グループのBeamの設定を確認してください。
+`mqtt connecting to ...` が繰り返される場合は、直後に出る `level=ERROR` のログ（MQTTクライアントが出す接続失敗の理由）を確認してください。
+TCPの接続自体に失敗している場合はArcのセッションと `arcAllowedIPs` を、`CONNACK was not CONN_ACCEPTED` の場合はグループのBeamの設定とAWS IoT Coreのポリシーを確認してください。
 接続できても `websocket-server` に届かない場合は、AWS IoT Coreの「MQTTテストクライアント」で `bicycle/telemetry/#` を購読し、BeamからAWS IoT Coreまで届いているか確かめてください。
 
 #### 遅延計測との関係

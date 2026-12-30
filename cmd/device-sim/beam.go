@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/url"
+	"os"
 	"time"
 
 	pahomqtt "github.com/eclipse/paho.mqtt.golang"
@@ -54,6 +56,9 @@ func newBeamClient(ctx context.Context, serverURL, clientID, topic string) (*bea
 		SetConnectionLostHandler(func(_ pahomqtt.Client, err error) {
 			log.Printf("mqtt connection lost: %v", err)
 		}).
+		// 既定のロガーは出力を捨てる。ConnectRetry では接続の失敗や CONNACK の拒否がトークンのエラーにならず
+		// ライブラリのログにしか出ないので、Arc の通信障害と Beam・転送先での拒否を切り分けられるよう WARN 以上を出す
+		SetLogger(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))).
 		SetConnectionAttemptHandler(func(broker *url.URL, tlsCfg *tls.Config) *tls.Config {
 			log.Printf("mqtt connecting to %s", broker)
 			return tlsCfg
@@ -69,7 +74,9 @@ func newBeamClient(ctx context.Context, serverURL, clientID, topic string) (*bea
 }
 
 // publish は QoS 0 で payload を送る。
-// 切断中は送らずに errNotConnected を返す (古い位置情報を再送しても意味がないため)。
+// 切断を検知しているときは送らずに errNotConnected を返す (古い位置情報を再送しても意味がないため)。
+// nil を返しても送れたとは限らない。下の確認の直後に切れると、paho.mqtt.golang は QoS 0 のメッセージを
+// エラーにせず捨てる。トークンからは捨てられたことが分からないので、この競合は検出しない。
 func (c *beamClient) publish(ctx context.Context, payload []byte) error {
 	// paho.mqtt.golang は再接続中の QoS 0 のメッセージをエラーにせず捨てるので、先に確かめてログに残せるようにする
 	if !c.cli.IsConnectionOpen() {
