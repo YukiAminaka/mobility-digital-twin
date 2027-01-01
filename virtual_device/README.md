@@ -196,7 +196,7 @@ docker compose down
 
 ### 送信データ
 
-[`internal/dummy/sample.gpx`](../internal/dummy/sample.gpx) の周回コースを走るデータを、初期値では5秒ごとに送信します。ペイロードはデバイス側リポジトリの `telemetry.v1.Telemetry` をprotobufでシリアライズしたバイト列で、デバイスの識別子は含みません。転送先のトピックの末尾に付くIMSIは、`arc.json` のバーチャルSIM/Subscriberで決まります。
+[`internal/dummy/gpx/`](../internal/dummy/gpx/) にあるGPXファイルのうち、`GPX_FILE` で指定したもの（初期値は `dendai.gpx`）の周回コースを走るデータを、初期値では500ミリ秒ごとに送信します。GPXファイルはバイナリに埋め込むため、コースを増やすときは同じディレクトリに `.gpx` を置いてください。ペイロードはデバイス側リポジトリの `telemetry.v1.Telemetry` をprotobufでシリアライズしたバイト列で、デバイスの識別子は含みません。転送先のトピックの末尾に付くIMSIは、`arc.json` のバーチャルSIM/Subscriberで決まります。
 
 | フィールド | 内容 |
 |---|---|
