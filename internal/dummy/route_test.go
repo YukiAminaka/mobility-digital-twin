@@ -5,13 +5,17 @@ import (
 	"testing"
 )
 
-func TestSampleRoute(t *testing.T) {
-	r, err := SampleRoute()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r.Length() < 100 {
-		t.Fatalf("length = %v m, want a loop of at least 100 m", r.Length())
+func TestLoadGPX(t *testing.T) {
+	for _, name := range GPXNames() {
+		t.Run(name, func(t *testing.T) {
+			r, err := LoadGPX(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Length() < 100 {
+				t.Fatalf("length = %v m, want a loop of at least 100 m", r.Length())
+			}
+		})
 	}
 }
 

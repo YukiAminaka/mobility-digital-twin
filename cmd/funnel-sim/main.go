@@ -30,6 +30,7 @@ type Config struct {
 	Interval    time.Duration `env:"SEND_INTERVAL" envDefault:"1s"`
 	SpeedMPS    float64       `env:"SPEED_METERS_PER_SECOND" envDefault:"4.2"`
 	BaseIMSI    uint64        `env:"BASE_IMSI" envDefault:"440100000000001"`
+	GPXFile     string        `env:"GPX_FILE" envDefault:"dendai.gpx"`
 }
 
 type device struct {
@@ -59,7 +60,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("SEND_INTERVAL must be positive, got %s", conf.Interval)
 	}
 
-	route, err := dummy.SampleRoute()
+	route, err := dummy.LoadGPX(conf.GPXFile)
 	if err != nil {
 		return err
 	}

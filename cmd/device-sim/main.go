@@ -35,7 +35,7 @@ const maxResponseBytes = 4096
 
 type Config struct {
 	Transport string        `env:"TRANSPORT" envDefault:"udp"`
-	Interval  time.Duration `env:"SEND_INTERVAL" envDefault:"5s"`
+	Interval  time.Duration `env:"SEND_INTERVAL" envDefault:"500ms"`
 	SpeedMPS  float64       `env:"SPEED_METERS_PER_SECOND" envDefault:"4.2"`
 
 	// TRANSPORT=udp (Funnel) のときに使う
@@ -47,6 +47,8 @@ type Config struct {
 	// Beam の「IMSI をトピックの末尾に追加」を ON にして、bicycle/telemetry/<IMSI> として転送させる
 	Topic    string `env:"MQTT_TOPIC" envDefault:"bicycle/telemetry"`
 	ClientID string `env:"MQTT_CLIENT_ID" envDefault:"device-sim"`
+
+	GPXFile string `env:"GPX_FILE" envDefault:"dendai.gpx"`
 }
 
 // sendFunc は 1 レコードを送り、結果をログに出す。
@@ -71,7 +73,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("SEND_INTERVAL must be positive, got %s", conf.Interval)
 	}
 
-	route, err := dummy.SampleRoute()
+	route, err := dummy.LoadGPX(conf.GPXFile)
 	if err != nil {
 		return err
 	}

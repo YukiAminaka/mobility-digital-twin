@@ -2,7 +2,7 @@
 package dummy
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -10,8 +10,8 @@ import (
 	"sort"
 )
 
-//go:embed sample.gpx
-var sampleGPX []byte
+//go:embed gpx/*.gpx
+var gpxFS embed.FS
 
 const earthRadius = 6378137.0 // m (WGS84 長半径)
 
@@ -43,9 +43,23 @@ type gpxFile struct {
 	} `xml:"trk"`
 }
 
-// SampleRoute は埋め込んだ sample.gpx の周回経路を返す。
-func SampleRoute() (*Route, error) {
-	return parseGPX(sampleGPX)
+// LoadGPX は埋め込んだ gpx ファイルを読み込み、周回経路を返す。
+func LoadGPX(filename string) (*Route, error) {
+	data, err := gpxFS.ReadFile("gpx/" + filename)
+	if err != nil {
+		return nil, fmt.Errorf("%q not found (available: %v): %w", filename, GPXNames(), err)
+	}
+	return parseGPX(data)
+}
+
+// GPXNames は埋め込んだ gpx ファイルの名前の一覧を返す。
+func GPXNames() []string {
+	entries, _ := gpxFS.ReadDir("gpx")
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
 }
 
 // parseGPX は GPX の rtept と trkpt を出現順につないだ周回経路を返す。
