@@ -178,7 +178,7 @@ resource "aws_cloudwatch_log_group" "ecs" {
   for_each = toset(["websocket"])
 
   name              = "/ecs/${var.project_name}-${var.environment}/${each.key}"
-  retention_in_days = 7
+  retention_in_days = 30
 }
 
 # プロバイダに設定されているAWSリージョンを取得するためのデータソース
